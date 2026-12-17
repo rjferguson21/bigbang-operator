@@ -19,28 +19,35 @@ func TestEgressGatewayResolution(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, tt := range []struct {
-		name, defaults, binding string
-		shared                  *generator.IngressConfig
-		want                    string
-		wantErr                 string
+		name, istio, defaults, binding string
+		shared                         *generator.IngressConfig
+		want                           string
+		wantErr                        string
 	}{
-		{name: "no binding anywhere", want: ""},
-		{name: "global default", shared: shared, want: "istio-egress/egress-waypoint"},
-		{name: "package overrides global", shared: shared, defaults: "defaults: {outbound: {egressGateway: pkg/waypoint}}", want: "pkg/waypoint"},
-		{name: "package false opts out of global", shared: shared, defaults: "defaults: {outbound: {egressGateway: false}}", want: ""},
-		{name: "route overrides package", defaults: "defaults: {outbound: {egressGateway: pkg/waypoint}}", binding: "egressGateway: route/waypoint", want: "route/waypoint"},
+		{name: "no global waypoint", want: ""},
+		{name: "global waypoint", shared: shared, want: "istio-egress/egress-waypoint"},
+		{name: "package false opts out", shared: shared, defaults: "defaults: {outbound: {egressGateway: false}}", want: ""},
 		{name: "route false opts out", shared: shared, binding: "egressGateway: false", want: ""},
 		{name: "route empty string opts out", shared: shared, binding: `egressGateway: ""`, want: ""},
-		{name: "true is rejected", binding: "egressGateway: true", wantErr: "or false, got: true"},
-		{name: "missing namespace", binding: "egressGateway: waypoint", wantErr: "must be <namespace>/<name>"},
-		{name: "non-string", binding: "egressGateway: {ns: a}", wantErr: "or false"},
-		{name: "bad package default", defaults: "defaults: {outbound: {egressGateway: bad}}", wantErr: "routes.defaults.outbound"},
+		{name: "route overrides package opt-out", shared: shared, defaults: "defaults: {outbound: {egressGateway: false}}", binding: "egressGateway: istio-egress/egress-waypoint", want: "istio-egress/egress-waypoint"},
+		{name: "matching string is accepted", shared: shared, binding: "egressGateway: istio-egress/egress-waypoint", want: "istio-egress/egress-waypoint"},
+		{name: "non-ambient packages stay direct", istio: "istio: {enabled: true}", shared: shared, want: ""},
+		{name: "other waypoint is rejected", shared: shared, binding: "egressGateway: other/waypoint", wantErr: `must be false or the global egress waypoint "istio-egress/egress-waypoint"`},
+		{name: "other package default is rejected", shared: shared, defaults: "defaults: {outbound: {egressGateway: other/waypoint}}", wantErr: "must be false or the global egress waypoint"},
+		{name: "string without global waypoint", binding: "egressGateway: istio-egress/egress-waypoint", wantErr: "no global egress waypoint is configured"},
+		{name: "true is rejected", shared: shared, binding: "egressGateway: true", wantErr: "or false, got: true"},
+		{name: "missing namespace", shared: shared, binding: "egressGateway: waypoint", wantErr: "must be <namespace>/<name>"},
+		{name: "non-string", shared: shared, binding: "egressGateway: {ns: a}", wantErr: "or false"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
+			istio := tt.istio
+			if istio == "" {
+				istio = "istio: {enabled: true, ambient: {enabled: true}}"
+			}
 			var pkg bbv1alpha1.Package
 			mustYAML(t, fmt.Sprintf(`metadata: {name: app, namespace: app}
 spec:
-  istio: {enabled: true, ambient: {enabled: true}}
+  %s
   networkPolicies: {enabled: true}
   routes:
     %s
@@ -49,7 +56,7 @@ spec:
         enabled: true
         hosts: [ext.example.com]
         %s
-`, tt.defaults, tt.binding), &pkg)
+`, istio, tt.defaults, tt.binding), &pkg)
 			objects, err := generator.Generate(generator.Input{Package: &pkg, Scheme: buildScheme(t), SharedIngressConfig: tt.shared})
 			if tt.wantErr != "" {
 				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
@@ -97,9 +104,25 @@ spec:
 	}
 }
 
+func TestEgressWaypointGlobalConfigValidation(t *testing.T) {
+	for _, routes := range []string{
+		"defaults: {outbound: {egressGateway: waypoint}}",
+		"defaults: {outbound: {egressGateway: true}}",
+	} {
+		if _, err := generator.ParseIngressConfig(routes, ""); err == nil || !strings.Contains(err.Error(), "routes.defaults.outbound") {
+			t.Fatalf("%s: got %v", routes, err)
+		}
+	}
+	cfg, err := generator.ParseIngressConfig("defaults: {outbound: {egressGateway: false}}", "")
+	if err != nil || cfg.EgressWaypoint() != "" {
+		t.Fatalf("false global: %v %q", err, cfg.EgressWaypoint())
+	}
+}
+
 func TestEgressGatewayUnreadableGlobalConfig(t *testing.T) {
 	var pkg bbv1alpha1.Package
 	mustYAML(t, `spec:
+  istio: {ambient: {enabled: true}}
   routes:
     outbound:
       ext: {enabled: true, hosts: [ext.example.com]}
@@ -108,7 +131,7 @@ func TestEgressGatewayUnreadableGlobalConfig(t *testing.T) {
 	if _, err := generator.Generate(in); err == nil || !strings.Contains(err.Error(), "global config unreadable") {
 		t.Fatalf("unreadable config: %v", err)
 	}
-	// An explicit binding (or opt-out) doesn't depend on the global config.
+	// An explicit opt-out doesn't depend on the global config.
 	mustYAML(t, `spec:
   routes:
     outbound:

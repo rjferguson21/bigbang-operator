@@ -52,8 +52,8 @@ func Warnings(pkg *bbv1alpha1.Package) []string {
 		out = append(out, "networkPolicies.defaultsAsHooks is ignored: the operator only reconciles persistent policies and does not manage Helm hooks")
 	}
 	if !istioAmbient(pkg.Spec.Istio) {
-		if bound := boundOutboundRoutes(pkg); len(bound) > 0 {
-			out = append(out, fmt.Sprintf("routes.outbound %s configure egressGateway but istio.ambient.enabled=false: waypoint bindings only take effect in ambient mode", strings.Join(bound, ", ")))
+		if bound := explicitOutboundBindings(pkg); len(bound) > 0 {
+			out = append(out, fmt.Sprintf("routes.outbound %s configure egressGateway but istio.ambient.enabled=false: the egress waypoint is only used in ambient mode", strings.Join(bound, ", ")))
 		}
 	}
 	return out

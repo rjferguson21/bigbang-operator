@@ -25,11 +25,12 @@ type RouteDefaults struct {
 	Outbound *OutboundRouteDefaults `json:"outbound,omitempty"`
 }
 
-// OutboundRouteDefaults configures the fallback egress waypoint binding.
+// OutboundRouteDefaults configures the egress waypoint binding.
 type OutboundRouteDefaults struct {
-	// EgressGateway is the `<namespace>/<name>` egress waypoint outbound
-	// routes bind to, or `false` to opt out of an inherited binding. It
-	// replaces the global default when set.
+	// EgressGateway in the operator's global config names the cluster's
+	// single `<namespace>/<name>` egress waypoint; ambient Packages bind
+	// their outbound routes to it. On a Package, `false` opts every route
+	// out; a string is accepted only when it names the global waypoint.
 	// +optional
 	// +kubebuilder:validation:Schemaless
 	// +kubebuilder:pruning:PreserveUnknownFields
@@ -148,9 +149,10 @@ type OutboundRoute struct {
 	// +optional
 	ExportTo []string `json:"exportTo,omitempty"`
 
-	// EgressGateway binds the route to a `<namespace>/<name>` egress
-	// waypoint, or `false` to opt out of an inherited binding. Unset falls
-	// back to routes.defaults.outbound.egressGateway, then the global default.
+	// EgressGateway `false` sends the route direct instead of through the
+	// cluster's egress waypoint. A string is accepted only when it names the
+	// global waypoint (bb-common values compatibility). Unset inherits
+	// routes.defaults.outbound.egressGateway, then the global waypoint.
 	// +optional
 	EgressGateway *apiextensionsv1.JSON `json:"egressGateway,omitempty"`
 

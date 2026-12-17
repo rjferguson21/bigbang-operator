@@ -201,15 +201,27 @@ defaults to `["."]`.
 
 ### Egress waypoint
 
-In ambient mode an outbound route can be bound to an egress
+The cluster has at most one egress
 [waypoint](https://istio.io/latest/docs/ambient/usage/waypoint/), such as
-the one the `istio-egress-gateway` package deploys:
+the one the `istio-egress-gateway` package deploys. It is named once, in the
+global config (see [global-config.md](global-config.md#ingress-gateways)):
 
 ```yaml
 routes:
   defaults:
     outbound:
       egressGateway: istio-egress/egress-waypoint
+```
+
+When it is set, every enabled outbound route of an ambient Package
+(`istio.ambient.enabled: true`) is bound to it. Packages don't name the
+waypoint; they only opt routes out:
+
+```yaml
+routes:
+  defaults:
+    outbound:
+      egressGateway: false         # optional: opt every route out
   outbound:
     repo1:
       enabled: true
@@ -224,16 +236,17 @@ routes:
             namespaces: [thanos, monitoring]
     direct:
       enabled: true
-      egressGateway: false         # opt out of the inherited binding
+      egressGateway: false         # this route goes direct
       hosts:
         - direct.example.com
 ```
 
-The binding resolves per route: the route's `egressGateway`, then
-`routes.defaults.outbound.egressGateway`, then the global default
-(see [global-config.md](global-config.md#ingress-gateways)). The first
-level that sets the key wins, including `false`. Values must be
-`<namespace>/<name>` or `false`.
+A route's `egressGateway` overrides the Package default. For bb-common
+values compatibility either level may also be the waypoint's
+`<namespace>/<name>`, but only when it matches the global waypoint; any
+other value fails the Package with `GenerationFailed`. Non-ambient Packages
+are never bound; a waypoint string on one raises an `UnsupportedField`
+warning Event.
 
 For each bound route the operator emits, matching bb-common:
 
@@ -241,13 +254,10 @@ For each bound route the operator emits, matching bb-common:
 |---|---|---|
 | `ServiceEntry` | `<route>-external` | labeled `istio.io/use-waypoint` / `istio.io/use-waypoint-namespace` so ztunnel tunnels the hosts to the waypoint over HBONE |
 | `AuthorizationPolicy` | `<route>-external-egress` | `ALLOW` targeting the ServiceEntry, from the route's `from` sources (default: the Package namespace), to the route's ports; needed because the waypoint is default-deny |
-| `NetworkPolicy` | `allow-egress-to-<ns>-<name>` | HBONE (TCP 15008) egress to the waypoint pods (`gateway.networking.k8s.io/gateway-name`); one per distinct waypoint, only when `networkPolicies.enabled` |
+| `NetworkPolicy` | `allow-egress-to-<ns>-<name>` | HBONE (TCP 15008) egress to the waypoint pods (`gateway.networking.k8s.io/gateway-name`); one per Package, only when `networkPolicies.enabled` |
 
 Istio fails open: a route bound to a waypoint that doesn't exist egresses
-directly. Bind routes only once the waypoint is deployed. Bindings outside
-ambient mode are inert; the controller emits an `UnsupportedField`
-warning Event when a route or Package default binds a waypoint while
-`istio.ambient.enabled` is false.
+directly. Set the global waypoint only once it is deployed.
 
 ## prependReleaseName
 

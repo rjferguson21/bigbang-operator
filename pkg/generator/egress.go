@@ -33,8 +33,7 @@ type resolvedOutbound struct {
 
 // parseEgressGateway decodes an egressGateway value: a `<namespace>/<name>`
 // string or `false`. set reports whether the key was present at all, so an
-// explicit `false` stops inheritance. Mirrors bb-common's
-// routes.outbound.egress-gateway helper.
+// explicit `false` stops inheritance.
 func parseEgressGateway(raw *apiextensionsv1.JSON) (ref string, set bool, err error) {
 	if raw == nil || len(raw.Raw) == 0 {
 		return "", false, nil
@@ -71,14 +70,45 @@ func defaultEgressGateway(defaults *bbv1alpha1.RouteDefaults) *apiextensionsv1.J
 	return defaults.Outbound.EgressGateway
 }
 
+// EgressWaypoint is the cluster's single egress waypoint
+// (`<namespace>/<name>`), or "" when egress routing through a waypoint is off.
+func (c *IngressConfig) EgressWaypoint() string {
+	if c == nil {
+		return ""
+	}
+	ref, _, _ := parseEgressGateway(defaultEgressGateway(c.Routes.Defaults))
+	return ref
+}
+
+// localEgressGateway is the binding a route sets itself or inherits from its
+// Package defaults; set is false when neither sets the key.
+func localEgressGateway(name string, route *bbv1alpha1.OutboundRoute, defaults *bbv1alpha1.RouteDefaults) (ref string, set bool, err error) {
+	ref, set, err = parseEgressGateway(route.EgressGateway)
+	if err != nil {
+		return "", true, fmt.Errorf("routes.outbound.%s: %w", name, err)
+	}
+	if set {
+		return ref, true, nil
+	}
+	ref, set, err = parseEgressGateway(defaultEgressGateway(defaults))
+	if err != nil {
+		return "", true, fmt.Errorf("routes.defaults.outbound: %w", err)
+	}
+	return ref, set, nil
+}
+
 // resolveOutboundRoutes decodes the enabled outbound routes and resolves
-// each one's egress waypoint: route, then Package defaults, then the global
-// default. The first level that sets the key wins, including `false`.
+// each one's egress waypoint. The cluster has a single waypoint, set by the
+// global routes.defaults.outbound.egressGateway: in ambient Packages every
+// outbound route binds to it unless the route or Package defaults set
+// `false`. A local string must name that same waypoint; it is accepted for
+// bb-common values compatibility, not to pick a different waypoint.
 func resolveOutboundRoutes(in Input) ([]resolvedOutbound, error) {
 	spec := in.Package.Spec.Routes
 	if spec == nil {
 		return nil, nil
 	}
+	ambient := istioAmbient(in.Package.Spec.Istio)
 	var out []resolvedOutbound
 	for _, name := range sortedKeys(spec.Outbound) {
 		route, err := decodeOutbound(spec.Outbound[name])
@@ -91,30 +121,29 @@ func resolveOutboundRoutes(in Input) ([]resolvedOutbound, error) {
 		if err := validateOutbound(name, route); err != nil {
 			return nil, err
 		}
-		ref, set, err := parseEgressGateway(route.EgressGateway)
+		local, set, err := localEgressGateway(name, route, spec.Defaults)
 		if err != nil {
-			return nil, fmt.Errorf("routes.outbound.%s: %w", name, err)
-		}
-		if !set {
-			ref, set, err = parseEgressGateway(defaultEgressGateway(spec.Defaults))
-			if err != nil {
-				return nil, fmt.Errorf("routes.defaults.outbound: %w", err)
-			}
-		}
-		if !set {
-			if in.SharedIngressConfigError != nil {
-				return nil, fmt.Errorf("routes.outbound.%s: global config unreadable: %w", name, in.SharedIngressConfigError)
-			}
-			if in.SharedIngressConfig != nil {
-				ref, _, err = parseEgressGateway(defaultEgressGateway(in.SharedIngressConfig.Routes.Defaults))
-				if err != nil {
-					return nil, fmt.Errorf("global routes.defaults.outbound: %w", err)
-				}
-			}
+			return nil, err
 		}
 		resolved := resolvedOutbound{name: name, route: route}
-		if ref != "" {
-			resolved.waypointNS, resolved.waypointName, _ = splitGateway(ref)
+		// Waypoints only exist in ambient mode; Warnings flags explicit
+		// bindings that are dropped here.
+		if !ambient || (set && local == "") {
+			out = append(out, resolved)
+			continue
+		}
+		if in.SharedIngressConfigError != nil {
+			return nil, fmt.Errorf("routes.outbound.%s: global config unreadable: %w", name, in.SharedIngressConfigError)
+		}
+		waypoint := in.SharedIngressConfig.EgressWaypoint()
+		if local != "" && local != waypoint {
+			if waypoint == "" {
+				return nil, fmt.Errorf("routes.outbound.%s: egressGateway %q set but no global egress waypoint is configured", name, local)
+			}
+			return nil, fmt.Errorf("routes.outbound.%s: egressGateway %q must be false or the global egress waypoint %q", name, local, waypoint)
+		}
+		if waypoint != "" {
+			resolved.waypointNS, resolved.waypointName, _ = splitGateway(waypoint)
 		}
 		out = append(out, resolved)
 	}
@@ -170,7 +199,7 @@ func buildOutboundAuthz(pkg *bbv1alpha1.Package, seName string, r *bbv1alpha1.Ou
 }
 
 // buildWaypointNetpol allows HBONE egress from the namespace to the
-// waypoint's pods. Emitted once per distinct waypoint, not per route.
+// waypoint's pods. Emitted once per Package, not per route.
 func buildWaypointNetpol(pkg *bbv1alpha1.Package, prepend bool, ns, name string) client.Object {
 	tcp := corev1.ProtocolTCP
 	port := intstr.FromInt(hbonePort)
@@ -196,19 +225,21 @@ func buildWaypointNetpol(pkg *bbv1alpha1.Package, prepend bool, ns, name string)
 	}
 }
 
-// boundOutboundRoutes lists enabled outbound routes bound to a waypoint by
-// the route or Package defaults. The global default is not consulted: it is
-// the cluster owner's responsibility to set it only in ambient clusters.
-func boundOutboundRoutes(pkg *bbv1alpha1.Package) []string {
-	in := Input{Package: pkg}
-	resolved, err := resolveOutboundRoutes(in)
-	if err != nil {
+// explicitOutboundBindings lists enabled outbound routes that name a
+// waypoint on the route or through Package defaults.
+func explicitOutboundBindings(pkg *bbv1alpha1.Package) []string {
+	spec := pkg.Spec.Routes
+	if spec == nil {
 		return nil
 	}
 	var out []string
-	for _, r := range resolved {
-		if r.waypointName != "" {
-			out = append(out, r.name)
+	for _, name := range sortedKeys(spec.Outbound) {
+		route, err := decodeOutbound(spec.Outbound[name])
+		if err != nil || !route.Enabled {
+			continue
+		}
+		if ref, _, err := localEgressGateway(name, route, spec.Defaults); err == nil && ref != "" {
+			out = append(out, name)
 		}
 	}
 	return out

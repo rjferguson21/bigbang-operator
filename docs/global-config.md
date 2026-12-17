@@ -106,20 +106,20 @@ definitions are shared and keyed by the exact namespace-qualified reference.
 See [route configuration](routes.md#gateway-defaults-and-identities) for
 selector semantics, required fields, and the legacy fallback.
 
-`routes.defaults.outbound.egressGateway` binds every outbound route that
-doesn't set its own binding (or inherit one from its Package defaults) to an
-egress waypoint. Set it only in ambient clusters where the waypoint exists.
-See [egress waypoint](routes.md#egress-waypoint).
+`routes.defaults.outbound.egressGateway` names the cluster's single egress
+waypoint (`<namespace>/<name>`); unset or `false` turns waypoint egress off.
+Ambient Packages bind their outbound routes to it unless they opt out. Set
+it only once the waypoint exists. See [egress waypoint](routes.md#egress-waypoint).
 
 Malformed ingress configuration fails any Package with enabled inbound
 routes (`Ready=False`, `GenerationFailed`), even with an explicit gateway
 list: the unreadable shared definitions could change that gateway's
 identity. Previously applied resources are left in place until configuration
-is repaired. Enabled outbound routes fail the same way unless the route or
-Package defaults set `egressGateway` explicitly: the unreadable global
-default could bind them to an egress waypoint, and dropping that binding
-would let traffic bypass it. Packages with no enabled routes, or whose
-outbound routes all bind explicitly, are unaffected. Ingress configuration
+is repaired. Enabled outbound routes of ambient Packages fail the same way
+unless they opt out with `egressGateway: false`: the unreadable config could
+name the egress waypoint, and dropping that binding would let traffic bypass
+it. Other Packages with only outbound or disabled inbound routes are
+unaffected. Ingress configuration
 errors and network-policy definition errors are handled independently.
 
 ## Change propagation

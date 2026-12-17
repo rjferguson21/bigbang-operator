@@ -22,7 +22,8 @@ type IngressConfig struct {
 	Gateways map[string]GatewayDefinition `json:"gateways,omitempty"`
 }
 
-// SharedRoutes exposes only the supported inbound defaults.
+// SharedRoutes exposes the inbound gateway defaults and the cluster's egress
+// waypoint (defaults.outbound.egressGateway).
 type SharedRoutes struct {
 	Defaults *bbv1alpha1.RouteDefaults `json:"defaults,omitempty"`
 }
@@ -38,6 +39,9 @@ func ParseIngressConfig(routes, gateways string) (*IngressConfig, error) {
 	cfg := &IngressConfig{}
 	if err := yaml.UnmarshalStrict([]byte(routes), &cfg.Routes); err != nil {
 		return nil, fmt.Errorf("routes: %w", err)
+	}
+	if _, _, err := parseEgressGateway(defaultEgressGateway(cfg.Routes.Defaults)); err != nil {
+		return nil, fmt.Errorf("routes.defaults.outbound: %w", err)
 	}
 	if err := yaml.UnmarshalStrict([]byte(gateways), &cfg.Gateways); err != nil {
 		return nil, fmt.Errorf("gateways: %w", err)

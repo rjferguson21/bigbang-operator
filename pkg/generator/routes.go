@@ -22,8 +22,9 @@ import (
 // Per inbound route the operator emits a VirtualService, a paired
 // ServiceEntry, and (when networkPolicies.enabled) a gateway-permitting
 // NetworkPolicy. Per outbound route it emits a ServiceEntry; routes bound to
-// an egress waypoint also get the waypoint-enforced AuthorizationPolicy and
-// (when networkPolicies.enabled) one HBONE NetworkPolicy per waypoint.
+// the egress waypoint also get the waypoint-enforced AuthorizationPolicy, and
+// (when networkPolicies.enabled) the Package gets one HBONE NetworkPolicy to
+// the waypoint.
 // Inbound per-route AuthorizationPolicies are emitted by
 // generateAuthzFromRoutes, gated on istio.authorizationPolicies.enabled.
 func generateRoutes(pkg *bbv1alpha1.Package, spec *bbv1alpha1.Routes, inbound []resolvedInbound, outbound []resolvedOutbound) ([]client.Object, error) {
@@ -48,8 +49,8 @@ func generateRoutes(pkg *bbv1alpha1.Package, spec *bbv1alpha1.Routes, inbound []
 		}
 	}
 
-	var waypoints []string
-	seenWaypoint := map[string]bool{}
+	// Every bound route shares the cluster's single egress waypoint.
+	var waypoint *resolvedOutbound
 	for _, resolved := range outbound {
 		se := buildOutboundServiceEntry(pkg, prepend, resolved)
 		out = append(out, se)
@@ -61,17 +62,10 @@ func generateRoutes(pkg *bbv1alpha1.Package, spec *bbv1alpha1.Routes, inbound []
 			return nil, fmt.Errorf("routes.outbound.%s: %w", resolved.name, err)
 		}
 		out = append(out, ap)
-		ref := resolved.waypointNS + "/" + resolved.waypointName
-		if !seenWaypoint[ref] {
-			seenWaypoint[ref] = true
-			waypoints = append(waypoints, ref)
-		}
+		waypoint = &resolved
 	}
-	if netpolsEnabled {
-		for _, ref := range waypoints {
-			ns, name, _ := splitGateway(ref)
-			out = append(out, buildWaypointNetpol(pkg, prepend, ns, name))
-		}
+	if netpolsEnabled && waypoint != nil {
+		out = append(out, buildWaypointNetpol(pkg, prepend, waypoint.waypointNS, waypoint.waypointName))
 	}
 
 	return out, nil

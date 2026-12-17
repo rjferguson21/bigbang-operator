@@ -122,10 +122,10 @@ func TestIngressMissingDefaultsAndUnreadableConfig(t *testing.T) {
     inbound:
       web: {enabled: false}
     outbound:
-      external: {enabled: true, hosts: [example.com], egressGateway: false}
+      external: {enabled: true, hosts: [example.com]}
 `, &pkg)
 	if _, err := generator.Generate(in); err != nil {
-		t.Fatalf("disabled inbound and explicitly bound outbound routes should not read shared ingress config: %v", err)
+		t.Fatalf("disabled inbound and outbound-only routes should not read shared ingress config: %v", err)
 	}
 }
 

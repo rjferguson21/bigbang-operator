@@ -12,16 +12,13 @@ spec:
   networkPolicies:
     enabled: true
   routes:
-    defaults:
-      outbound:
-        egressGateway: istio-egress/egress-waypoint
     outbound:
-      # Inherits the Package default binding and 443/HTTPS.
+      # Bound to the global waypoint with the default 443/HTTPS port.
       repo1:
         enabled: true
         hosts:
           - repo1.dso.mil
-      # Shares the default waypoint: still one HBONE NetworkPolicy.
+      # Custom sources, ports and metadata; still one HBONE NetworkPolicy.
       object-store:
         enabled: true
         hosts:
@@ -40,15 +37,15 @@ spec:
         metadata:
           labels:
             team: a
-      # Explicit opt-out: ServiceEntry only.
+      # bb-common style explicit binding to the same waypoint.
+      sso:
+        enabled: true
+        egressGateway: istio-egress/egress-waypoint
+        hosts:
+          - login.example.com
+      # Opt-out: ServiceEntry only.
       direct:
         enabled: true
         egressGateway: false
         hosts:
           - direct.example.com
-      # Bound to a second waypoint.
-      partner:
-        enabled: true
-        egressGateway: partner-egress/partner-waypoint
-        hosts:
-          - api.partner.example.com
