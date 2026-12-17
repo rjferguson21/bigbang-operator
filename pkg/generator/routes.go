@@ -21,10 +21,13 @@ import (
 //
 // Per inbound route the operator emits a VirtualService, a paired
 // ServiceEntry, and (when networkPolicies.enabled) a gateway-permitting
-// NetworkPolicy. Per outbound route it emits a single ServiceEntry.
-// Per-route AuthorizationPolicies are emitted by generateAuthzFromRoutes,
-// gated on istio.authorizationPolicies.enabled.
-func generateRoutes(pkg *bbv1alpha1.Package, spec *bbv1alpha1.Routes, inbound []resolvedInbound) ([]client.Object, error) {
+// NetworkPolicy. Per outbound route it emits a ServiceEntry; routes bound to
+// the egress waypoint also get the waypoint-enforced AuthorizationPolicy, and
+// (when networkPolicies.enabled) the Package gets one HBONE NetworkPolicy to
+// the waypoint.
+// Inbound per-route AuthorizationPolicies are emitted by
+// generateAuthzFromRoutes, gated on istio.authorizationPolicies.enabled.
+func generateRoutes(pkg *bbv1alpha1.Package, spec *bbv1alpha1.Routes, inbound []resolvedInbound, outbound []resolvedOutbound) ([]client.Object, error) {
 	if spec == nil {
 		return nil, nil
 	}
@@ -46,19 +49,23 @@ func generateRoutes(pkg *bbv1alpha1.Package, spec *bbv1alpha1.Routes, inbound []
 		}
 	}
 
-	for _, name := range sortedKeys(spec.Outbound) {
-		raw := spec.Outbound[name]
-		route, err := decodeOutbound(raw)
-		if err != nil {
-			return nil, fmt.Errorf("routes.outbound.%s: %w", name, err)
-		}
-		if !route.Enabled {
+	// Every bound route shares the cluster's single egress waypoint.
+	var waypoint *resolvedOutbound
+	for _, resolved := range outbound {
+		se := buildOutboundServiceEntry(pkg, prepend, resolved)
+		out = append(out, se)
+		if resolved.waypointName == "" {
 			continue
 		}
-		if err := validateOutbound(name, route); err != nil {
-			return nil, err
+		ap, err := buildOutboundAuthz(pkg, se.GetName(), resolved.route)
+		if err != nil {
+			return nil, fmt.Errorf("routes.outbound.%s: %w", resolved.name, err)
 		}
-		out = append(out, buildOutboundServiceEntry(pkg, prepend, name, route))
+		out = append(out, ap)
+		waypoint = &resolved
+	}
+	if netpolsEnabled && waypoint != nil {
+		out = append(out, buildWaypointNetpol(pkg, prepend, waypoint.waypointNS, waypoint.waypointName))
 	}
 
 	return out, nil
@@ -263,13 +270,19 @@ func buildInboundNetpols(pkg *bbv1alpha1.Package, prepend bool, r *bbv1alpha1.In
 	return out
 }
 
-func buildOutboundServiceEntry(pkg *bbv1alpha1.Package, prepend bool, name string, r *bbv1alpha1.OutboundRoute) client.Object {
-	ports := r.Ports
-	if len(ports) == 0 {
-		// bb-common's default — note Protocol is HTTPS (the L7 name), not
-		// TLS. Istio accepts both but HTTPS is what bb-common ships.
-		ports = []bbv1alpha1.OutboundRoutePort{{Number: 443, Name: "https", Protocol: "HTTPS"}}
+// outboundPorts returns the route's ports, defaulting to bb-common's single
+// 443 entry — note Protocol is HTTPS (the L7 name), not TLS. Istio accepts
+// both but HTTPS is what bb-common ships.
+func outboundPorts(r *bbv1alpha1.OutboundRoute) []bbv1alpha1.OutboundRoutePort {
+	if len(r.Ports) == 0 {
+		return []bbv1alpha1.OutboundRoutePort{{Number: 443, Name: "https", Protocol: "HTTPS"}}
 	}
+	return r.Ports
+}
+
+func buildOutboundServiceEntry(pkg *bbv1alpha1.Package, prepend bool, resolved resolvedOutbound) client.Object {
+	name, r := resolved.name, resolved.route
+	ports := outboundPorts(r)
 	sePorts := make([]*istionetv1alpha3.ServicePort, 0, len(ports))
 	for _, p := range ports {
 		sePorts = append(sePorts, &istionetv1alpha3.ServicePort{
@@ -284,6 +297,14 @@ func buildOutboundServiceEntry(pkg *bbv1alpha1.Package, prepend bool, name strin
 		labels = r.Metadata.Labels
 		annotations = r.Metadata.Annotations
 	}
+	// ztunnel tunnels traffic for these hosts to the waypoint over HBONE.
+	var waypointLabels map[string]string
+	if resolved.waypointName != "" {
+		waypointLabels = map[string]string{
+			labelUseWaypoint:          resolved.waypointName,
+			labelUseWaypointNamespace: resolved.waypointNS,
+		}
+	}
 
 	loc := parseLocation(r.Location)
 	// Match bb-common's suffix-by-location naming.
@@ -295,11 +316,12 @@ func buildOutboundServiceEntry(pkg *bbv1alpha1.Package, prepend bool, name strin
 	return &istionetv1.ServiceEntry{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:        prependName(prepend, pkg.Name, name+suffix),
-			Labels:      mergeMaps(labels, nil),
+			Labels:      mergeMaps(labels, waypointLabels),
 			Annotations: mergeMaps(annotations, nil),
 		},
 		Spec: istionetv1alpha3.ServiceEntry{
 			Hosts:      r.Hosts,
+			ExportTo:   r.ExportTo,
 			Location:   loc,
 			Resolution: parseResolution(r.Resolution),
 			Ports:      sePorts,

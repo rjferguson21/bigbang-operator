@@ -1,0 +1,4 @@
+routes:
+  defaults:
+    outbound:
+      egressGateway: istio-egress/egress-waypoint

@@ -64,7 +64,7 @@ k3d cluster create "$cluster" --image rancher/k3s:v1.35.6-k3s1 --agents 1 \
   --k3s-arg '--disable=traefik,servicelb@server:*' --wait
 k3d kubeconfig get "$cluster" > "$KUBECONFIG"
 
-helm repo add istio https://istio-release.storage.googleapis.com/charts
+helm repo add istio https://blob.istio.io/istio-release/charts
 helm install istio-base istio/base --version 1.30.4 -n istio-system --create-namespace --wait=watcher
 docker build -t "$image" .
 image_created=true

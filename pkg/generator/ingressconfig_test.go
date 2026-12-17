@@ -84,7 +84,7 @@ spec:
 
 func TestIngressConfigValidation(t *testing.T) {
 	for _, tt := range []struct{ name, routes, gateways string }{
-		{"unknown route field", "defaults: {outbound: {egressGateway: ns/gw}}", ""},
+		{"unknown route field", "defaults: {outbound: {typo: true}}", ""},
 		{"bad routes YAML", "[", ""},
 		{"bad gateway YAML", "", "["},
 		{"bad reference", "", "bad: {podSelector: {}, serviceAccountName: gateway}"},

@@ -5,6 +5,23 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- Egress waypoint support for outbound routes. The global config's
+  `routes.defaults.outbound.egressGateway` names the cluster's single egress waypoint;
+  ambient Packages bind their outbound routes to it unless a route or Package default
+  sets `egressGateway: false`. Bound routes get waypoint labels on their ServiceEntry,
+  an ALLOW AuthorizationPolicy targeting it (sources from the new `from` field), and one
+  HBONE NetworkPolicy per Package, matching bb-common.
+- `routes.outbound.<name>.exportTo` passthrough to the ServiceEntry.
+
+### Changed
+
+- An unreadable global ConfigMap now also fails ambient Packages with enabled outbound
+  routes that don't opt out of the egress waypoint.
+
 ## [0.6.0] (2026-10-15)
 
 ### Removed

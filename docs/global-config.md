@@ -89,6 +89,8 @@ data:
       inbound:
         gateways:
           - istio-gateway/public-ingressgateway
+      outbound:
+        egressGateway: istio-egress/egress-waypoint
   gateways: |
     istio-gateway/public-ingressgateway:
       podSelector:
@@ -104,13 +106,21 @@ definitions are shared and keyed by the exact namespace-qualified reference.
 See [route configuration](routes.md#gateway-defaults-and-identities) for
 selector semantics, required fields, and the legacy fallback.
 
+`routes.defaults.outbound.egressGateway` names the cluster's single egress
+waypoint (`<namespace>/<name>`); unset or `false` turns waypoint egress off.
+Ambient Packages bind their outbound routes to it unless they opt out. Set
+it only once the waypoint exists. See [egress waypoint](routes.md#egress-waypoint).
+
 Malformed ingress configuration fails any Package with enabled inbound
 routes (`Ready=False`, `GenerationFailed`), even with an explicit gateway
 list: the unreadable shared definitions could change that gateway's
 identity. Previously applied resources are left in place until configuration
-is repaired. Packages with only outbound or disabled inbound routes are
-unaffected. Ingress configuration errors and network-policy definition
-errors are handled independently.
+is repaired. Enabled outbound routes of ambient Packages fail the same way
+unless they opt out with `egressGateway: false`: the unreadable config could
+name the egress waypoint, and dropping that binding would let traffic bypass
+it. Other Packages with only outbound or disabled inbound routes are
+unaffected. Ingress configuration
+errors and network-policy definition errors are handled independently.
 
 ## Change propagation
 

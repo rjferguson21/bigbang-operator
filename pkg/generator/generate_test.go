@@ -52,14 +52,27 @@ func TestGenerate(t *testing.T) {
 			}
 
 			// Sidecar shape mirrors the global ConfigMap: egress/ingress
-			// pools keyed like networkPolicies.{egress,ingress}.definitions.
+			// pools keyed like networkPolicies.{egress,ingress}.definitions,
+			// plus the routes data key.
 			var shared struct {
 				Egress  map[string]bbv1alpha1.NetworkPoliciesEgressDefinitionsValue  `json:"egress"`
 				Ingress map[string]bbv1alpha1.NetworkPoliciesIngressDefinitionsValue `json:"ingress"`
+				Routes  map[string]any                                               `json:"routes"`
 			}
 			if b, err := os.ReadFile(strings.TrimSuffix(in, ".yaml") + ".global.yaml"); err == nil {
 				if err := yaml.UnmarshalStrict(b, &shared); err != nil {
 					t.Fatalf("parse global sidecar: %v", err)
+				}
+			}
+
+			var ingressConfig *generator.IngressConfig
+			if shared.Routes != nil {
+				routes, err := yaml.Marshal(shared.Routes)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if ingressConfig, err = generator.ParseIngressConfig(string(routes), ""); err != nil {
+					t.Fatalf("parse global routes: %v", err)
 				}
 			}
 
@@ -68,6 +81,7 @@ func TestGenerate(t *testing.T) {
 				Scheme:                   scheme,
 				SharedEgressDefinitions:  shared.Egress,
 				SharedIngressDefinitions: shared.Ingress,
+				SharedIngressConfig:      ingressConfig,
 			})
 			if err != nil {
 				t.Fatalf("Generate: %v", err)

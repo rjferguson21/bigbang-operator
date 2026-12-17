@@ -58,6 +58,8 @@ Account for these differences when migrating:
 | Helm templating in route `hosts`/`service` (`{{ .Values.domain }}`) | supported via `tpl` | requires resolved strings in the Package spec |
 | De-duplication | identical kind/name collisions renamed `-deduped-N` | not implemented; SSA makes a collision last-write-wins |
 | Gateway selector and identity | derived from gateway naming conventions | configurable through shared [gateway definitions](routes.md#gateway-defaults-and-identities); legacy fallback uses `app.kubernetes.io/name` only |
+| Outbound `egressGateway` | any `<namespace>/<name>` waypoint per route or Package | one cluster-wide waypoint from the global config; Package values may only opt out (`false`) or repeat that waypoint; non-ambient Packages are never bound |
+| Outbound `exportTo` | defaults to `["."]` | passed through only when set (Istio default: all namespaces) |
 | Proto zero values | writes `action: ALLOW`, `location: MESH_EXTERNAL`, `resolution: NONE` explicitly | omits them (they are proto defaults); Istio behavior identical |
 | `selfTest` | Helm template self-test harness | not applicable |
 | `kubeAPI` definition ports | render-time `lookup` | reconcile-time lookup of the same Service; identical result, but stays current if the Service changes |
