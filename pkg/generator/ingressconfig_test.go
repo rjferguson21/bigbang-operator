@@ -84,7 +84,7 @@ spec:
 
 func TestIngressConfigValidation(t *testing.T) {
 	for _, tt := range []struct{ name, routes, gateways string }{
-		{"unknown route field", "defaults: {outbound: {egressGateway: ns/gw}}", ""},
+		{"unknown route field", "defaults: {outbound: {typo: true}}", ""},
 		{"bad routes YAML", "[", ""},
 		{"bad gateway YAML", "", "["},
 		{"bad reference", "", "bad: {podSelector: {}, serviceAccountName: gateway}"},
@@ -122,10 +122,10 @@ func TestIngressMissingDefaultsAndUnreadableConfig(t *testing.T) {
     inbound:
       web: {enabled: false}
     outbound:
-      external: {enabled: true, hosts: [example.com]}
+      external: {enabled: true, hosts: [example.com], egressGateway: false}
 `, &pkg)
 	if _, err := generator.Generate(in); err != nil {
-		t.Fatalf("disabled inbound and outbound-only routes should not read shared ingress config: %v", err)
+		t.Fatalf("disabled inbound and explicitly bound outbound routes should not read shared ingress config: %v", err)
 	}
 }
 

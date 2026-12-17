@@ -5,6 +5,7 @@ package generator
 
 import (
 	"fmt"
+	"strings"
 
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/util/intstr"
@@ -50,6 +51,11 @@ func Warnings(pkg *bbv1alpha1.Package) []string {
 	if np != nil && np.DefaultsAsHooks != nil && np.DefaultsAsHooks.Enabled != nil && *np.DefaultsAsHooks.Enabled {
 		out = append(out, "networkPolicies.defaultsAsHooks is ignored: the operator only reconciles persistent policies and does not manage Helm hooks")
 	}
+	if !istioAmbient(pkg.Spec.Istio) {
+		if bound := boundOutboundRoutes(pkg); len(bound) > 0 {
+			out = append(out, fmt.Sprintf("routes.outbound %s configure egressGateway but istio.ambient.enabled=false: waypoint bindings only take effect in ambient mode", strings.Join(bound, ", ")))
+		}
+	}
 	return out
 }
 
@@ -64,6 +70,10 @@ func Generate(in Input) ([]client.Object, error) {
 	}
 
 	inbound, err := resolveInboundRoutes(in)
+	if err != nil {
+		return nil, err
+	}
+	outbound, err := resolveOutboundRoutes(in)
 	if err != nil {
 		return nil, err
 	}
@@ -93,7 +103,7 @@ func Generate(in Input) ([]client.Object, error) {
 	}
 
 	if spec.Routes != nil {
-		objs, err := generateRoutes(in.Package, spec.Routes, inbound)
+		objs, err := generateRoutes(in.Package, spec.Routes, inbound, outbound)
 		if err != nil {
 			return nil, fmt.Errorf("routes: %w", err)
 		}

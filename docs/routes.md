@@ -195,7 +195,59 @@ routes:
 
 Emits one `ServiceEntry` named `external-api-external` (`-internal` when
 `location: MESH_INTERNAL`). Omitted `ports` default to a single
-`443/https/HTTPS` entry.
+`443/https/HTTPS` entry. `exportTo` is passed through to the ServiceEntry
+when set; unset leaves Istio's default (all namespaces), where bb-common
+defaults to `["."]`.
+
+### Egress waypoint
+
+In ambient mode an outbound route can be bound to an egress
+[waypoint](https://istio.io/latest/docs/ambient/usage/waypoint/), such as
+the one the `istio-egress-gateway` package deploys:
+
+```yaml
+routes:
+  defaults:
+    outbound:
+      egressGateway: istio-egress/egress-waypoint
+  outbound:
+    repo1:
+      enabled: true
+      hosts:
+        - repo1.dso.mil
+    object-store:
+      enabled: true
+      hosts:
+        - bucket.s3.amazonaws.com
+      from:                        # default: this Package's namespace
+        - source:
+            namespaces: [thanos, monitoring]
+    direct:
+      enabled: true
+      egressGateway: false         # opt out of the inherited binding
+      hosts:
+        - direct.example.com
+```
+
+The binding resolves per route: the route's `egressGateway`, then
+`routes.defaults.outbound.egressGateway`, then the global default
+(see [global-config.md](global-config.md#ingress-gateways)). The first
+level that sets the key wins, including `false`. Values must be
+`<namespace>/<name>` or `false`.
+
+For each bound route the operator emits, matching bb-common:
+
+| Resource | Name | Purpose |
+|---|---|---|
+| `ServiceEntry` | `<route>-external` | labeled `istio.io/use-waypoint` / `istio.io/use-waypoint-namespace` so ztunnel tunnels the hosts to the waypoint over HBONE |
+| `AuthorizationPolicy` | `<route>-external-egress` | `ALLOW` targeting the ServiceEntry, from the route's `from` sources (default: the Package namespace), to the route's ports; needed because the waypoint is default-deny |
+| `NetworkPolicy` | `allow-egress-to-<ns>-<name>` | HBONE (TCP 15008) egress to the waypoint pods (`gateway.networking.k8s.io/gateway-name`); one per distinct waypoint, only when `networkPolicies.enabled` |
+
+Istio fails open: a route bound to a waypoint that doesn't exist egresses
+directly. Bind routes only once the waypoint is deployed. Bindings outside
+ambient mode are inert; the controller emits an `UnsupportedField`
+warning Event when a route or Package default binds a waypoint while
+`istio.ambient.enabled` is false.
 
 ## prependReleaseName
 

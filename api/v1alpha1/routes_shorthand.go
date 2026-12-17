@@ -21,6 +21,19 @@ type Routes struct {
 type RouteDefaults struct {
 	// +optional
 	Inbound *InboundRouteDefaults `json:"inbound,omitempty"`
+	// +optional
+	Outbound *OutboundRouteDefaults `json:"outbound,omitempty"`
+}
+
+// OutboundRouteDefaults configures the fallback egress waypoint binding.
+type OutboundRouteDefaults struct {
+	// EgressGateway is the `<namespace>/<name>` egress waypoint outbound
+	// routes bind to, or `false` to opt out of an inherited binding. It
+	// replaces the global default when set.
+	// +optional
+	// +kubebuilder:validation:Schemaless
+	// +kubebuilder:pruning:PreserveUnknownFields
+	EgressGateway *apiextensionsv1.JSON `json:"egressGateway,omitempty"`
 }
 
 // InboundRouteDefaults configures the fallback ingress gateway list.
@@ -108,7 +121,9 @@ type RoutePassthrough struct {
 }
 
 // OutboundRoute is the typed view of one entry under `routes.outbound.<name>`.
-// The generator emits one ServiceEntry per outbound route.
+// The generator emits one ServiceEntry per outbound route, plus an
+// AuthorizationPolicy and waypoint NetworkPolicy when bound to an egress
+// waypoint.
 type OutboundRoute struct {
 	// +optional
 	Enabled bool `json:"enabled,omitempty"`
@@ -127,6 +142,23 @@ type OutboundRoute struct {
 	// Ports describe the ServiceEntry's exposed ports.
 	// +optional
 	Ports []OutboundRoutePort `json:"ports,omitempty"`
+
+	// ExportTo sets the ServiceEntry's visibility. Unset leaves Istio's
+	// default (all namespaces).
+	// +optional
+	ExportTo []string `json:"exportTo,omitempty"`
+
+	// EgressGateway binds the route to a `<namespace>/<name>` egress
+	// waypoint, or `false` to opt out of an inherited binding. Unset falls
+	// back to routes.defaults.outbound.egressGateway, then the global default.
+	// +optional
+	EgressGateway *apiextensionsv1.JSON `json:"egressGateway,omitempty"`
+
+	// From lists the Istio sources (AuthorizationPolicy rule.from entries)
+	// the waypoint admits for this route. Defaults to the Package namespace.
+	// Ignored when the route has no egress waypoint.
+	// +optional
+	From []apiextensionsv1.JSON `json:"from,omitempty"`
 
 	// +optional
 	Metadata *RouteMetadata `json:"metadata,omitempty"`

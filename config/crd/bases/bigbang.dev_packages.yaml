@@ -578,6 +578,17 @@ spec:
                               type: string
                             type: array
                         type: object
+                      outbound:
+                        description: OutboundRouteDefaults configures the fallback
+                          egress waypoint binding.
+                        properties:
+                          egressGateway:
+                            description: |-
+                              EgressGateway is the `<namespace>/<name>` egress waypoint outbound
+                              routes bind to, or `false` to opt out of an inherited binding. It
+                              replaces the global default when set.
+                            x-kubernetes-preserve-unknown-fields: true
+                        type: object
                     type: object
                   inbound:
                     additionalProperties:
