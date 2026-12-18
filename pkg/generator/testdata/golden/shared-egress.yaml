@@ -1,0 +1,145 @@
+apiVersion: networking.istio.io/v1
+kind: ServiceEntry
+metadata:
+  labels:
+    app.kubernetes.io/managed-by: bigbang-operator
+    bigbang.dev/egress: shared
+    istio.io/use-waypoint: egress-waypoint
+    istio.io/use-waypoint-namespace: istio-egress
+  name: gitlab.com
+  namespace: istio-egress
+spec:
+  hosts:
+  - gitlab.com
+  ports:
+  - name: https-443
+    number: 443
+    protocol: HTTPS
+  resolution: DNS
+status: {}
+---
+apiVersion: networking.istio.io/v1
+kind: ServiceEntry
+metadata:
+  labels:
+    app.kubernetes.io/managed-by: bigbang-operator
+    bigbang.dev/egress: shared
+    istio.io/use-waypoint: egress-waypoint
+    istio.io/use-waypoint-namespace: istio-egress
+  name: postgres.example.com
+  namespace: istio-egress
+spec:
+  hosts:
+  - postgres.example.com
+  ports:
+  - name: tcp-5432
+    number: 5432
+    protocol: TCP
+  - name: tcp-5433
+    number: 5433
+    protocol: TCP
+  resolution: DNS
+status: {}
+---
+apiVersion: networking.istio.io/v1
+kind: ServiceEntry
+metadata:
+  labels:
+    app.kubernetes.io/managed-by: bigbang-operator
+    bigbang.dev/egress: shared
+    istio.io/use-waypoint: egress-waypoint
+    istio.io/use-waypoint-namespace: istio-egress
+  name: version.gitlab.com
+  namespace: istio-egress
+spec:
+  hosts:
+  - version.gitlab.com
+  ports:
+  - name: https-443
+    number: 443
+    protocol: HTTPS
+  resolution: DNS
+status: {}
+---
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  annotations:
+    bigbang.dev/egress-package: gitlab/gitlab
+  labels:
+    app.kubernetes.io/managed-by: bigbang-operator
+    bigbang.dev/egress: shared
+  name: gitlab.gitlab.db
+  namespace: istio-egress
+spec:
+  rules:
+  - from:
+    - source:
+        namespaces:
+        - gitlab
+    to:
+    - operation:
+        ports:
+        - "5432"
+  targetRefs:
+  - group: networking.istio.io
+    kind: ServiceEntry
+    name: postgres.example.com
+status: {}
+---
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  annotations:
+    bigbang.dev/egress-package: gitlab/gitlab
+  labels:
+    app.kubernetes.io/managed-by: bigbang-operator
+    bigbang.dev/egress: shared
+  name: gitlab.gitlab.gitlab
+  namespace: istio-egress
+spec:
+  rules:
+  - from:
+    - source:
+        namespaces:
+        - gitlab
+    to:
+    - operation:
+        ports:
+        - "443"
+  targetRefs:
+  - group: networking.istio.io
+    kind: ServiceEntry
+    name: gitlab.com
+  - group: networking.istio.io
+    kind: ServiceEntry
+    name: version.gitlab.com
+status: {}
+---
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  annotations:
+    bigbang.dev/egress-package: keycloak/keycloak
+  labels:
+    app.kubernetes.io/managed-by: bigbang-operator
+    bigbang.dev/egress: shared
+    team: sso
+  name: keycloak.keycloak.db
+  namespace: istio-egress
+spec:
+  rules:
+  - from:
+    - source:
+        principals:
+        - cluster.local/ns/keycloak/sa/keycloak
+    to:
+    - operation:
+        ports:
+        - "5432"
+        - "5433"
+  targetRefs:
+  - group: networking.istio.io
+    kind: ServiceEntry
+    name: postgres.example.com
+status: {}

@@ -21,10 +21,10 @@ import (
 //
 // Per inbound route the operator emits a VirtualService, a paired
 // ServiceEntry, and (when networkPolicies.enabled) a gateway-permitting
-// NetworkPolicy. Per outbound route it emits a ServiceEntry; routes bound to
-// the egress waypoint also get the waypoint-enforced AuthorizationPolicy, and
-// (when networkPolicies.enabled) the Package gets one HBONE NetworkPolicy to
-// the waypoint.
+// NetworkPolicy. Per direct outbound route it emits a ServiceEntry. Routes
+// bound to the egress waypoint get their ServiceEntry and AuthorizationPolicy
+// from PlanSharedEgress instead; here the Package only gets one HBONE
+// NetworkPolicy to the waypoint (when networkPolicies.enabled).
 // Inbound per-route AuthorizationPolicies are emitted by
 // generateAuthzFromRoutes, gated on istio.authorizationPolicies.enabled.
 func generateRoutes(pkg *bbv1alpha1.Package, spec *bbv1alpha1.Routes, inbound []resolvedInbound, outbound []resolvedOutbound) ([]client.Object, error) {
@@ -52,17 +52,11 @@ func generateRoutes(pkg *bbv1alpha1.Package, spec *bbv1alpha1.Routes, inbound []
 	// Every bound route shares the cluster's single egress waypoint.
 	var waypoint *resolvedOutbound
 	for _, resolved := range outbound {
-		se := buildOutboundServiceEntry(pkg, prepend, resolved)
-		out = append(out, se)
-		if resolved.waypointName == "" {
+		if resolved.waypointName != "" {
+			waypoint = &resolved
 			continue
 		}
-		ap, err := buildOutboundAuthz(pkg, se.GetName(), resolved.route)
-		if err != nil {
-			return nil, fmt.Errorf("routes.outbound.%s: %w", resolved.name, err)
-		}
-		out = append(out, ap)
-		waypoint = &resolved
+		out = append(out, buildOutboundServiceEntry(pkg, prepend, resolved))
 	}
 	if netpolsEnabled && waypoint != nil {
 		out = append(out, buildWaypointNetpol(pkg, prepend, waypoint.waypointNS, waypoint.waypointName))
@@ -297,14 +291,6 @@ func buildOutboundServiceEntry(pkg *bbv1alpha1.Package, prepend bool, resolved r
 		labels = r.Metadata.Labels
 		annotations = r.Metadata.Annotations
 	}
-	// ztunnel tunnels traffic for these hosts to the waypoint over HBONE.
-	var waypointLabels map[string]string
-	if resolved.waypointName != "" {
-		waypointLabels = map[string]string{
-			labelUseWaypoint:          resolved.waypointName,
-			labelUseWaypointNamespace: resolved.waypointNS,
-		}
-	}
 
 	loc := parseLocation(r.Location)
 	// Match bb-common's suffix-by-location naming.
@@ -316,7 +302,7 @@ func buildOutboundServiceEntry(pkg *bbv1alpha1.Package, prepend bool, resolved r
 	return &istionetv1.ServiceEntry{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:        prependName(prepend, pkg.Name, name+suffix),
-			Labels:      mergeMaps(labels, waypointLabels),
+			Labels:      mergeMaps(labels, nil),
 			Annotations: mergeMaps(annotations, nil),
 		},
 		Spec: istionetv1alpha3.ServiceEntry{

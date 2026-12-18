@@ -150,10 +150,10 @@ func resolveOutboundRoutes(in Input) ([]resolvedOutbound, error) {
 	return out, nil
 }
 
-// buildOutboundAuthz admits the route's traffic at its egress waypoint,
+// buildOutboundAuthz admits the route's traffic at the egress waypoint,
 // whose baseline is default-deny. targetRefs scopes enforcement to the
-// route's ServiceEntry. Matches bb-common's routes.outbound.authz.
-func buildOutboundAuthz(pkg *bbv1alpha1.Package, seName string, r *bbv1alpha1.OutboundRoute) (*istiosecv1.AuthorizationPolicy, error) {
+// route's shared ServiceEntries. Matches bb-common's routes.outbound.authz.
+func buildOutboundAuthz(pkg *bbv1alpha1.Package, name string, targets []string, r *bbv1alpha1.OutboundRoute) (*istiosecv1.AuthorizationPolicy, error) {
 	from := []*istiosecv1beta1.Rule_From{{
 		Source: &istiosecv1beta1.Source{Namespaces: []string{pkg.Namespace}},
 	}}
@@ -171,6 +171,14 @@ func buildOutboundAuthz(pkg *bbv1alpha1.Package, seName string, r *bbv1alpha1.Ou
 	for _, p := range outboundPorts(r) {
 		ports = append(ports, strconv.FormatUint(uint64(p.Number), 10))
 	}
+	refs := make([]*istiotypev1beta1.PolicyTargetReference, 0, len(targets))
+	for _, t := range targets {
+		refs = append(refs, &istiotypev1beta1.PolicyTargetReference{
+			Group: "networking.istio.io",
+			Kind:  "ServiceEntry",
+			Name:  t,
+		})
+	}
 
 	var labels, annotations map[string]string
 	if r.Metadata != nil {
@@ -179,17 +187,13 @@ func buildOutboundAuthz(pkg *bbv1alpha1.Package, seName string, r *bbv1alpha1.Ou
 	}
 	return &istiosecv1.AuthorizationPolicy{
 		ObjectMeta: metav1.ObjectMeta{
-			Name:        seName + "-egress",
+			Name:        name,
 			Labels:      mergeMaps(labels, nil),
 			Annotations: mergeMaps(annotations, nil),
 		},
 		Spec: istiosecv1beta1.AuthorizationPolicy{
-			TargetRefs: []*istiotypev1beta1.PolicyTargetReference{{
-				Group: "networking.istio.io",
-				Kind:  "ServiceEntry",
-				Name:  seName,
-			}},
-			Action: istiosecv1beta1.AuthorizationPolicy_ALLOW,
+			TargetRefs: refs,
+			Action:     istiosecv1beta1.AuthorizationPolicy_ALLOW,
 			Rules: []*istiosecv1beta1.Rule{{
 				From: from,
 				To:   []*istiosecv1beta1.Rule_To{{Operation: &istiosecv1beta1.Operation{Ports: ports}}},
