@@ -248,13 +248,32 @@ other value fails the Package with `GenerationFailed`. Non-ambient Packages
 are never bound; a waypoint string on one raises an `UnsupportedField`
 warning Event.
 
-For each bound route the operator emits, matching bb-common:
+The waypoint programs one ServiceEntry per hostname, so per-Package
+ServiceEntries for the same host would shadow each other: each namespace
+resolves its own copy, and only one of them reaches the waypoint. Bound
+routes are therefore rendered cluster-wide, in the waypoint's namespace:
 
-| Resource | Name | Purpose |
-|---|---|---|
-| `ServiceEntry` | `<route>-external` | labeled `istio.io/use-waypoint` / `istio.io/use-waypoint-namespace` so ztunnel tunnels the hosts to the waypoint over HBONE |
-| `AuthorizationPolicy` | `<route>-external-egress` | `ALLOW` targeting the ServiceEntry, from the route's `from` sources (default: the Package namespace), to the route's ports; needed because the waypoint is default-deny |
-| `NetworkPolicy` | `allow-egress-to-<ns>-<name>` | HBONE (TCP 15008) egress to the waypoint pods (`gateway.networking.k8s.io/gateway-name`); one per Package, only when `networkPolicies.enabled` |
+| Resource | Where | Name | Purpose |
+|---|---|---|---|
+| `ServiceEntry` | waypoint namespace | the host (`*` becomes `wildcard`) | one per host across all Packages, with the union of their ports (named `<protocol>-<number>`); labeled `istio.io/use-waypoint` / `istio.io/use-waypoint-namespace` so ztunnel tunnels the host to the waypoint over HBONE |
+| `AuthorizationPolicy` | waypoint namespace | `<namespace>.<package>.<route>` | `ALLOW` targeting the route's ServiceEntries, from its `from` sources (default: the Package namespace), to its ports; needed because the waypoint is default-deny. Istio ORs the policies of every Package routing a host |
+| `NetworkPolicy` | Package namespace | `allow-egress-to-<ns>-<name>` | HBONE (TCP 15008) egress to the waypoint pods (`gateway.networking.k8s.io/gateway-name`); one per Package, only when `networkPolicies.enabled` |
+
+The shared objects carry `bigbang.dev/egress: shared` (and the policies a
+`bigbang.dev/egress-package` annotation) instead of an owner reference; see
+[controller.md](controller.md#shared-egress). `exportTo` doesn't apply to
+bound routes: the shared ServiceEntry is visible to every namespace, and the
+AuthorizationPolicies decide who gets through.
+
+Packages routing the same host must agree on its `location`, `resolution`,
+and each shared port's protocol. The oldest Package sets them; a newer one
+that disagrees is left out of shared egress entirely and fails with
+`EgressConflict`, naming the Package it conflicts with. A route can name at
+most 16 hosts (Istio's `targetRefs` limit).
+
+A direct route's ServiceEntry for a host that is also bound elsewhere can
+still shadow the shared one, since both are visible cluster-wide. Give such
+routes `exportTo: ["."]`.
 
 Istio fails open: a route bound to a waypoint that doesn't exist egresses
 directly. Set the global waypoint only once it is deployed.

@@ -8,6 +8,7 @@ import (
 	istionetv1 "istio.io/client-go/pkg/apis/networking/v1"
 	istiosecv1 "istio.io/client-go/pkg/apis/security/v1"
 	networkingv1 "k8s.io/api/networking/v1"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	bbv1alpha1 "bigbang.dev/operator/api/v1alpha1"
 	"bigbang.dev/operator/pkg/generator"
@@ -67,40 +68,66 @@ spec:
 			if err != nil {
 				t.Fatal(err)
 			}
-			var se *istionetv1.ServiceEntry
-			var aps, netpols int
-			for _, o := range objects {
-				switch obj := o.(type) {
-				case *istionetv1.ServiceEntry:
-					se = obj
-				case *istiosecv1.AuthorizationPolicy:
-					if obj.Name == "ext-external-egress" {
-						aps++
-					}
-				case *networkingv1.NetworkPolicy:
-					if strings.HasPrefix(obj.Name, "allow-egress-to-") {
-						netpols++
-					}
-				}
+			plan, err := generator.PlanSharedEgress([]bbv1alpha1.Package{pkg}, generator.Input{Scheme: buildScheme(t), SharedIngressConfig: tt.shared})
+			if err != nil {
+				t.Fatal(err)
 			}
-			if se == nil {
-				t.Fatal("no ServiceEntry")
-			}
-			got := ""
-			if wp := se.Labels["istio.io/use-waypoint"]; wp != "" {
-				got = se.Labels["istio.io/use-waypoint-namespace"] + "/" + wp
-			}
-			if got != tt.want {
-				t.Fatalf("binding = %q, want %q", got, tt.want)
-			}
-			wantBound := 0
-			if tt.want != "" {
-				wantBound = 1
-			}
-			if aps != wantBound || netpols != wantBound {
-				t.Fatalf("got %d waypoint APs and %d netpols, want %d each", aps, netpols, wantBound)
-			}
+			assertEgressBinding(t, objects, plan, tt.want)
 		})
+	}
+}
+
+// assertEgressBinding checks where a single `ext` route landed: a local
+// ServiceEntry when direct, or a shared ServiceEntry and policy bound to
+// want plus the Package's HBONE NetworkPolicy.
+func assertEgressBinding(t *testing.T, objects []client.Object, plan *generator.SharedEgress, want string) {
+	t.Helper()
+	var localSE *istionetv1.ServiceEntry
+	var netpols int
+	for _, o := range objects {
+		switch obj := o.(type) {
+		case *istionetv1.ServiceEntry:
+			localSE = obj
+		case *istiosecv1.AuthorizationPolicy:
+			if obj.Name == "ext-external-egress" {
+				t.Fatalf("per-Package waypoint AuthorizationPolicy %s", obj.Name)
+			}
+		case *networkingv1.NetworkPolicy:
+			if strings.HasPrefix(obj.Name, "allow-egress-to-") {
+				netpols++
+			}
+		}
+	}
+	if want == "" {
+		if localSE == nil || localSE.Labels["istio.io/use-waypoint"] != "" {
+			t.Fatalf("direct route: local ServiceEntry = %v", localSE)
+		}
+		if netpols != 0 || len(plan.Objects) != 0 {
+			t.Fatalf("direct route: %d waypoint netpols, %d shared objects", netpols, len(plan.Objects))
+		}
+		return
+	}
+	if localSE != nil || netpols != 1 {
+		t.Fatalf("bound route: local ServiceEntry %v, %d waypoint netpols", localSE, netpols)
+	}
+	var se *istionetv1.ServiceEntry
+	var ap *istiosecv1.AuthorizationPolicy
+	for _, o := range plan.Objects {
+		switch obj := o.(type) {
+		case *istionetv1.ServiceEntry:
+			se = obj
+		case *istiosecv1.AuthorizationPolicy:
+			ap = obj
+		}
+	}
+	if se == nil || ap == nil || len(plan.Objects) != 2 {
+		t.Fatalf("shared objects = %v", plan.Objects)
+	}
+	if got := se.Namespace + "/" + se.Labels["istio.io/use-waypoint"]; got != want || se.Labels["istio.io/use-waypoint-namespace"] != se.Namespace {
+		t.Fatalf("ServiceEntry %s/%s labels %v, want waypoint %s", se.Namespace, se.Name, se.Labels, want)
+	}
+	if ap.Name != "app.app.ext" || ap.Spec.TargetRefs[0].Name != "ext.example.com" {
+		t.Fatalf("AuthorizationPolicy %s targets %v", ap.Name, ap.Spec.TargetRefs)
 	}
 }
 

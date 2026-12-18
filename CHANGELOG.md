@@ -5,6 +5,23 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- Waypoint-bound outbound routes render cluster-wide in the waypoint namespace: one
+  ServiceEntry per host with the union of every Package's ports, and one
+  AuthorizationPolicy per route targeting it. Before, each Package's ServiceEntry
+  shadowed the others for the same host, so only one Package could reach it. A new
+  `egress` controller applies and prunes these objects; per-namespace ServiceEntries and
+  policies from 0.7.0 are pruned on upgrade.
+- `exportTo` no longer applies to waypoint-bound routes.
+
+### Added
+
+- `EgressConflict` failure reason when a Package's bound routes disagree with an older
+  Package's on a shared host's location, resolution, or port protocol.
+
 ## [0.7.0] (2026-12-17)
 
 ### Added
