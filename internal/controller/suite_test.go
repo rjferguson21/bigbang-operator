@@ -108,6 +108,14 @@ func startEnv(t *testing.T) *testEnv {
 	}).SetupWithManager(mgr); err != nil {
 		t.Fatalf("SetupWithManager: %v", err)
 	}
+	if err := (&controller.EgressReconciler{
+		Client:                mgr.GetClient(),
+		Scheme:                mgr.GetScheme(),
+		GlobalConfigNamespace: globalConfigNS,
+		GlobalConfigName:      globalConfigName,
+	}).SetupWithManager(mgr); err != nil {
+		t.Fatalf("SetupWithManager egress: %v", err)
+	}
 
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})

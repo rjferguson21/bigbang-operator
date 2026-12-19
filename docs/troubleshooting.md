@@ -17,6 +17,7 @@ failed and a message carrying the underlying error.
 | Reason | Step that failed | Usual cause |
 |---|---|---|
 | `GenerationFailed` | Turning the spec into resources | Something in the spec is invalid — see the table below |
+| `EgressConflict` | Checking waypoint-bound outbound routes against other Packages | An older Package routes the same host with a different `location`, `resolution`, or port protocol; the message names it — see [Egress waypoint](routes.md#egress-waypoint) |
 | `ApplyFailed` | Server-side apply | The API server rejected a generated object; the message carries its error |
 | `PruneFailed` | Deleting resources the spec no longer wants | Usually RBAC or API server availability |
 
@@ -60,7 +61,8 @@ failing:
 kubectl -n <ns> get events --field-selector reason=UnsupportedField
 ```
 
-Today that covers `networkPolicies.defaultsAsHooks`. See the
+Today that covers `networkPolicies.defaultsAsHooks`; the operator does not
+manage Helm hooks, so see [Helm hook networking](helm-hook-jobs.md). See the
 [known divergences](migrating-from-bb-common.md#known-divergences) for the
 full list of bb-common behavior the operator does not reproduce.
 

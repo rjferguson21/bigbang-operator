@@ -5,6 +5,45 @@ import (
 	"k8s.io/apimachinery/pkg/util/intstr"
 )
 
+// Routes configures inbound and outbound Istio routing.
+type Routes struct {
+	// +optional
+	Defaults *RouteDefaults `json:"defaults,omitempty"`
+	// +optional
+	Inbound RoutesInbound `json:"inbound,omitempty"`
+	// +optional
+	Outbound RoutesOutbound `json:"outbound,omitempty"`
+	// +optional
+	PrependReleaseName bool `json:"prependReleaseName,omitempty"`
+}
+
+// RouteDefaults supplies fallback fields for routes that omit them.
+type RouteDefaults struct {
+	// +optional
+	Inbound *InboundRouteDefaults `json:"inbound,omitempty"`
+	// +optional
+	Outbound *OutboundRouteDefaults `json:"outbound,omitempty"`
+}
+
+// OutboundRouteDefaults configures the egress waypoint binding.
+type OutboundRouteDefaults struct {
+	// EgressGateway in the operator's global config names the cluster's
+	// single `<namespace>/<name>` egress waypoint; ambient Packages bind
+	// their outbound routes to it. On a Package, `false` opts every route
+	// out; a string is accepted only when it names the global waypoint.
+	// +optional
+	// +kubebuilder:validation:Schemaless
+	// +kubebuilder:pruning:PreserveUnknownFields
+	EgressGateway *apiextensionsv1.JSON `json:"egressGateway,omitempty"`
+}
+
+// InboundRouteDefaults configures the fallback ingress gateway list.
+type InboundRouteDefaults struct {
+	// Gateways replaces the global list, including when explicitly empty.
+	// +optional
+	Gateways []string `json:"gateways"`
+}
+
 // InboundRoute is the typed view of one entry under `routes.inbound.<name>`.
 // The generator decodes the RoutesInbound map values (apiextensionsv1.JSON,
 // because the schema uses patternProperties) into this struct at render
@@ -83,7 +122,9 @@ type RoutePassthrough struct {
 }
 
 // OutboundRoute is the typed view of one entry under `routes.outbound.<name>`.
-// The generator emits one ServiceEntry per outbound route.
+// The generator emits one ServiceEntry per outbound route, plus an
+// AuthorizationPolicy and waypoint NetworkPolicy when bound to an egress
+// waypoint.
 type OutboundRoute struct {
 	// +optional
 	Enabled bool `json:"enabled,omitempty"`
@@ -102,6 +143,24 @@ type OutboundRoute struct {
 	// Ports describe the ServiceEntry's exposed ports.
 	// +optional
 	Ports []OutboundRoutePort `json:"ports,omitempty"`
+
+	// ExportTo sets the ServiceEntry's visibility. Unset leaves Istio's
+	// default (all namespaces).
+	// +optional
+	ExportTo []string `json:"exportTo,omitempty"`
+
+	// EgressGateway `false` sends the route direct instead of through the
+	// cluster's egress waypoint. A string is accepted only when it names the
+	// global waypoint (bb-common values compatibility). Unset inherits
+	// routes.defaults.outbound.egressGateway, then the global waypoint.
+	// +optional
+	EgressGateway *apiextensionsv1.JSON `json:"egressGateway,omitempty"`
+
+	// From lists the Istio sources (AuthorizationPolicy rule.from entries)
+	// the waypoint admits for this route. Defaults to the Package namespace.
+	// Ignored when the route has no egress waypoint.
+	// +optional
+	From []apiextensionsv1.JSON `json:"from,omitempty"`
 
 	// +optional
 	Metadata *RouteMetadata `json:"metadata,omitempty"`

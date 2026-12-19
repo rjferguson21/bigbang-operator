@@ -58,12 +58,14 @@ live cluster.
 | Spec section | Emits | Guide |
 |---|---|---|
 | `spec.networkPolicies` | Default deny/allow policies, shorthand `k8s` / `cidr` / `definition` / `literal` rules, raw passthrough policies | [Network policies](network-policies.md) |
-| `spec.routes` | `VirtualService` + `ServiceEntry` per inbound route, gateway NetworkPolicy and AuthorizationPolicy, outbound `ServiceEntry` | [Routes](routes.md) |
+| `spec.routes` | `VirtualService` + `ServiceEntry` per inbound route, gateway NetworkPolicy and AuthorizationPolicy, outbound `ServiceEntry`, egress waypoint binding | [Routes](routes.md) |
 | `spec.istio.authorizationPolicies` | Default, shorthand-generated, per-route, and custom `AuthorizationPolicy` resources | [Authorization policies](authorization-policies.md) |
 | `spec.istio` | `PeerAuthentication`, `Sidecar`, custom `ServiceEntry` resources, ambient-mode behavior | [Istio and ambient mode](istio.md) |
 
-Definitions shared by every Package in the cluster live in the
-[global configuration](global-config.md).
+Definitions, ingress defaults, and gateway settings shared by every Package
+in the cluster live in the [global configuration](global-config.md). The
+operator manages persistent resources only; networking for Helm hook Jobs is
+covered in [Helm hook networking](helm-hook-jobs.md).
 
 ## Where to go next
 

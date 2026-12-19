@@ -10,17 +10,21 @@ The image is a multi-arch manifest (`linux/amd64` and `linux/arm64`).
 
 ## Requirements
 
-- Helm 3 with OCI registry support.
+- Helm 4 (see [below](#install-with-helm)).
 - Istio's CRDs present in the cluster. The operator watches the Istio kinds
   it manages (`PeerAuthentication`, `AuthorizationPolicy`, `VirtualService`,
   `ServiceEntry`, `Sidecar`).
 
 ## Install with Helm
 
+Helm 4 is the supported CLI baseline; CI and release publishing use **4.3.1**.
+Check your client with `helm version --short` before installing. The chart remains
+`apiVersion: v2`, and its OCI coordinates are unchanged.
+
 ```sh
 helm install bigbang-operator \
   oci://ghcr.io/rjferguson21/charts/bigbang-operator \
-  --version 0.3.2 \
+  --version 0.8.0 \
   --namespace bigbang-operator --create-namespace
 ```
 
@@ -62,10 +66,32 @@ ghcr.io, so the default install is rejected. Pick one:
     ```sh
     helm install bigbang-operator \
       oci://ghcr.io/rjferguson21/charts/bigbang-operator \
-      --version 0.3.2 \
+      --version 0.8.0 \
       --namespace bigbang-operator --create-namespace \
       --set image.repository=registry1.dso.mil/ironbank/big-bang/bigbang-operator
     ```
+
+## Moving from Helm 3
+
+Existing Helm 3 releases can be upgraded in place with Helm 4; retain their release
+name, namespace, and values. Helm 4 preserves the previous apply strategy for
+upgrades and rollbacks, while new installs default to server-side apply.
+
+When readiness matters, use `--wait=watcher`. Without an explicit wait strategy,
+Helm waits for hooks only. Package reconciliation is asynchronous: also use
+`kubectl wait package/<name> -n <namespace> --for=condition=Ready --timeout=120s`
+when subsequent work depends on generated policies.
+
+External scripts should replace deprecated `--atomic` with `--rollback-on-failure`
+and `--force` with `--force-replace`. Registry login takes the hostname (`ghcr.io`),
+without `https://` or `oci://`. Review custom plugins and post-renderers against
+the [Helm 4 migration guidance](https://helm.sh/docs/overview/).
+
+Existing installations do not need to be uninstalled to change the CLI version; uninstall
+removes the Package CRD and its instances, as described below.
+
+For upgrades from the retired helper chart, follow the
+[hook networking migration notes](helm-hook-jobs.md#migrating-from-the-retired-helper).
 
 ## Helm chart reference
 
@@ -98,6 +124,8 @@ ghcr.io, so the default install is rejected. Pick one:
 | `globalConfig.create` | `false` | render the ConfigMap from this chart |
 | `globalConfig.egressDefinitions` | `{}` | shared egress definitions (see [Global configuration](global-config.md)) |
 | `globalConfig.ingressDefinitions` | `{}` | shared ingress definitions |
+| `globalConfig.routes` | `{}` | shared `defaults.inbound.gateways` |
+| `globalConfig.gateways` | `{}` | gateway references mapped to pod selectors and ServiceAccounts |
 | `podSecurityContext` / `containerSecurityContext` | restricted (non-root, no privilege escalation, all caps dropped, read-only rootfs) | |
 | `nodeSelector` / `tolerations` / `affinity` | empty | standard scheduling knobs |
 

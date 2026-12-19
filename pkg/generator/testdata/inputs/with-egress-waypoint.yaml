@@ -1,0 +1,51 @@
+apiVersion: bigbang.dev/v1alpha1
+kind: Package
+metadata:
+  name: example-app
+  namespace: example-app
+  uid: 11111111-1111-1111-1111-111111111111
+spec:
+  istio:
+    enabled: true
+    ambient:
+      enabled: true
+  networkPolicies:
+    enabled: true
+  routes:
+    outbound:
+      # Bound to the global waypoint with the default 443/HTTPS port.
+      repo1:
+        enabled: true
+        hosts:
+          - repo1.dso.mil
+      # Custom sources, ports and metadata; still one HBONE NetworkPolicy.
+      object-store:
+        enabled: true
+        hosts:
+          - bucket.s3.amazonaws.com
+        exportTo:
+          - "*"
+        ports:
+          - number: 9000
+            name: http
+            protocol: HTTP
+        from:
+          - source:
+              namespaces: [example-app, monitoring]
+          - source:
+              principals: [cluster.local/ns/thanos/sa/thanos]
+        metadata:
+          labels:
+            team: a
+      # bb-common style explicit binding to the same waypoint.
+      sso:
+        enabled: true
+        egressGateway: istio-egress/egress-waypoint
+        hosts:
+          - login.example.com
+      # Opt-out: ServiceEntry only.
+      direct:
+        enabled: true
+        egressGateway: false
+        hosts:
+          - direct.example.com

@@ -563,6 +563,34 @@ spec:
                   routes configures Istio inbound (VirtualService/ServiceEntry +
                   NetworkPolicy/AuthorizationPolicy) and outbound (ServiceEntry) routing.
                 properties:
+                  defaults:
+                    description: RouteDefaults supplies fallback fields for routes
+                      that omit them.
+                    properties:
+                      inbound:
+                        description: InboundRouteDefaults configures the fallback
+                          ingress gateway list.
+                        properties:
+                          gateways:
+                            description: Gateways replaces the global list, including
+                              when explicitly empty.
+                            items:
+                              type: string
+                            type: array
+                        type: object
+                      outbound:
+                        description: OutboundRouteDefaults configures the egress waypoint
+                          binding.
+                        properties:
+                          egressGateway:
+                            description: |-
+                              EgressGateway in the operator's global config names the cluster's
+                              single `<namespace>/<name>` egress waypoint; ambient Packages bind
+                              their outbound routes to it. On a Package, `false` opts every route
+                              out; a string is accepted only when it names the global waypoint.
+                            x-kubernetes-preserve-unknown-fields: true
+                        type: object
+                    type: object
                   inbound:
                     additionalProperties:
                       x-kubernetes-preserve-unknown-fields: true
@@ -574,7 +602,6 @@ spec:
                     description: Outbound routes configuration
                     type: object
                   prependReleaseName:
-                    description: Prepend release name to route resource names
                     type: boolean
                 type: object
             type: object

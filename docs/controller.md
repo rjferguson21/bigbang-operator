@@ -11,7 +11,7 @@ flowchart LR
   gen --> apply["Apply<br/><small>server-side</small>"]
   apply --> prune["Prune"]
   prune --> ok(["Ready=True"])
-  gen -. GenerationFailed .-> bad(["Ready=False<br/>Stalled=True"])
+  gen -. "GenerationFailed<br/>EgressConflict" .-> bad(["Ready=False<br/>Stalled=True"])
   apply -. ApplyFailed .-> bad
   prune -. PruneFailed .-> bad
 ```
@@ -26,7 +26,8 @@ flowchart LR
    `appliedResources` summary land on the Package.
 
 A failure at any step short-circuits with `Ready=False`, `Stalled=True`, and
-a reason of `GenerationFailed`, `ApplyFailed`, or `PruneFailed` (the message
+a reason of `GenerationFailed`, `EgressConflict`, `ApplyFailed`, or
+`PruneFailed` (the message
 carries the underlying error). `observedGeneration` is stamped either way —
 it means "this generation was processed", not "applied successfully".
 
@@ -80,9 +81,28 @@ cluster-wide Service informer), and only when a Package actually references
 the definition. Lookup failure degrades to all-ports, same as bb-common when
 its lookup returns nothing.
 
+## Shared egress
+
+Outbound routes bound to the egress waypoint render cluster-wide, not per
+Package (see [Routes](routes.md#egress-waypoint)). A second controller,
+`egress`, owns them: on any Package create, delete, or generation change, a
+change to the global config, or drift on a shared object, it lists every
+Package, plans the shared ServiceEntries and AuthorizationPolicies in the
+waypoint namespace, applies them, and prunes the ones labeled
+`bigbang.dev/egress: shared` that are no longer wanted. They have no owner
+reference, so this prune, not garbage collection, removes them when a
+Package goes away. While the global config is unreadable it changes nothing.
+
+The Package controller runs the same plan to judge its own Package: if its
+bound routes conflict with an older Package's, it stops with
+`EgressConflict` before applying anything. A generation change on any
+Package re-checks every Package with outbound routes, so a conflict clears
+once the other side changes.
+
 ## Global config watch
 
-Shared egress/ingress definitions live in the `bigbang-operator-global` ConfigMap
+Shared egress/ingress definitions, ingress defaults, and gateway definitions
+live in the `bigbang-operator-global` ConfigMap
 (see [Global configuration](global-config.md)).
 The controller watches that single object — the informer is field-selected
 to its name and namespace, so no cluster-wide ConfigMap cache — and any
@@ -97,9 +117,8 @@ Spec fields that are accepted but deliberately not honored produce a Warning
 event on the Package rather than a silent no-op:
 
 ```text
-Warning  UnsupportedField  networkPolicies.defaultsAsHooks is ignored: Helm hooks
-                           have no operator equivalent (default policies are applied
-                           and kept in sync continuously)
+Warning  UnsupportedField  networkPolicies.defaultsAsHooks is ignored: the operator
+                           only reconciles persistent policies and does not manage Helm hooks
 ```
 
 ## Metrics

@@ -11,6 +11,7 @@ import (
 	networkingv1 "k8s.io/api/networking/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/intstr"
+	"k8s.io/apimachinery/pkg/util/validation"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	bbv1alpha1 "bigbang.dev/operator/api/v1alpha1"
@@ -20,10 +21,13 @@ import (
 //
 // Per inbound route the operator emits a VirtualService, a paired
 // ServiceEntry, and (when networkPolicies.enabled) a gateway-permitting
-// NetworkPolicy. Per outbound route it emits a single ServiceEntry.
-// Per-route AuthorizationPolicies are emitted by generateAuthzFromRoutes,
-// gated on istio.authorizationPolicies.enabled.
-func generateRoutes(pkg *bbv1alpha1.Package, spec *bbv1alpha1.Routes) ([]client.Object, error) {
+// NetworkPolicy. Per direct outbound route it emits a ServiceEntry. Routes
+// bound to the egress waypoint get their ServiceEntry and AuthorizationPolicy
+// from PlanSharedEgress instead; here the Package only gets one HBONE
+// NetworkPolicy to the waypoint (when networkPolicies.enabled).
+// Inbound per-route AuthorizationPolicies are emitted by
+// generateAuthzFromRoutes, gated on istio.authorizationPolicies.enabled.
+func generateRoutes(pkg *bbv1alpha1.Package, spec *bbv1alpha1.Routes, inbound []resolvedInbound, outbound []resolvedOutbound) ([]client.Object, error) {
 	if spec == nil {
 		return nil, nil
 	}
@@ -32,24 +36,8 @@ func generateRoutes(pkg *bbv1alpha1.Package, spec *bbv1alpha1.Routes) ([]client.
 	var out []client.Object
 	prepend := spec.PrependReleaseName
 
-	for _, name := range sortedKeys(spec.Inbound) {
-		raw := spec.Inbound[name]
-		route, err := decodeInbound(raw)
-		if err != nil {
-			return nil, fmt.Errorf("routes.inbound.%s: %w", name, err)
-		}
-		if !route.Enabled {
-			continue
-		}
-		// Mirror bb-common's selector inference: when the user omits
-		// `selector`, default to `app.kubernetes.io/name=<route-name>`.
-		// Lets minimal route specs work without restating the obvious.
-		if len(route.Selector) == 0 {
-			route.Selector = map[string]string{"app.kubernetes.io/name": name}
-		}
-		if err := validateInbound(name, route); err != nil {
-			return nil, err
-		}
+	for _, resolved := range inbound {
+		name, route := resolved.name, resolved.route
 		vs, err := buildVirtualService(pkg, prepend, name, route)
 		if err != nil {
 			return nil, err
@@ -57,23 +45,21 @@ func generateRoutes(pkg *bbv1alpha1.Package, spec *bbv1alpha1.Routes) ([]client.
 		out = append(out, vs)
 		out = append(out, buildInboundServiceEntry(pkg, prepend, name, route))
 		if netpolsEnabled {
-			out = append(out, buildInboundNetpols(pkg, prepend, name, route)...)
+			out = append(out, buildInboundNetpols(pkg, prepend, route, resolved.gateways)...)
 		}
 	}
 
-	for _, name := range sortedKeys(spec.Outbound) {
-		raw := spec.Outbound[name]
-		route, err := decodeOutbound(raw)
-		if err != nil {
-			return nil, fmt.Errorf("routes.outbound.%s: %w", name, err)
-		}
-		if !route.Enabled {
+	// Every bound route shares the cluster's single egress waypoint.
+	var waypoint *resolvedOutbound
+	for _, resolved := range outbound {
+		if resolved.waypointName != "" {
+			waypoint = &resolved
 			continue
 		}
-		if err := validateOutbound(name, route); err != nil {
-			return nil, err
-		}
-		out = append(out, buildOutboundServiceEntry(pkg, prepend, name, route))
+		out = append(out, buildOutboundServiceEntry(pkg, prepend, resolved))
+	}
+	if netpolsEnabled && waypoint != nil {
+		out = append(out, buildWaypointNetpol(pkg, prepend, waypoint.waypointNS, waypoint.waypointName))
 	}
 
 	return out, nil
@@ -247,13 +233,10 @@ func inboundWorkloadPort(r *bbv1alpha1.InboundRoute) *intstr.IntOrString {
 	return r.Port
 }
 
-func buildInboundNetpols(pkg *bbv1alpha1.Package, prepend bool, _ string, r *bbv1alpha1.InboundRoute) []client.Object {
+func buildInboundNetpols(pkg *bbv1alpha1.Package, prepend bool, r *bbv1alpha1.InboundRoute, gateways []resolvedGateway) []client.Object {
 	out := make([]client.Object, 0, len(r.Gateways))
-	for _, gw := range r.Gateways {
-		gwNS, gwName, ok := splitGateway(gw)
-		if !ok {
-			continue
-		}
+	for _, gw := range gateways {
+		gwNS, gwName := gw.namespace, gw.name
 		port := intstr.FromInt(int(portNumber(inboundWorkloadPort(r))))
 		tcp := corev1.ProtocolTCP
 		out = append(out, &networkingv1.NetworkPolicy{
@@ -271,9 +254,7 @@ func buildInboundNetpols(pkg *bbv1alpha1.Package, prepend bool, _ string, r *bbv
 						NamespaceSelector: &metav1.LabelSelector{
 							MatchLabels: map[string]string{"kubernetes.io/metadata.name": gwNS},
 						},
-						PodSelector: &metav1.LabelSelector{
-							MatchLabels: map[string]string{"app.kubernetes.io/name": gwName},
-						},
+						PodSelector: gw.definition.PodSelector.DeepCopy(),
 					}},
 					Ports: []networkingv1.NetworkPolicyPort{{Protocol: &tcp, Port: &port}},
 				}},
@@ -283,13 +264,19 @@ func buildInboundNetpols(pkg *bbv1alpha1.Package, prepend bool, _ string, r *bbv
 	return out
 }
 
-func buildOutboundServiceEntry(pkg *bbv1alpha1.Package, prepend bool, name string, r *bbv1alpha1.OutboundRoute) client.Object {
-	ports := r.Ports
-	if len(ports) == 0 {
-		// bb-common's default — note Protocol is HTTPS (the L7 name), not
-		// TLS. Istio accepts both but HTTPS is what bb-common ships.
-		ports = []bbv1alpha1.OutboundRoutePort{{Number: 443, Name: "https", Protocol: "HTTPS"}}
+// outboundPorts returns the route's ports, defaulting to bb-common's single
+// 443 entry — note Protocol is HTTPS (the L7 name), not TLS. Istio accepts
+// both but HTTPS is what bb-common ships.
+func outboundPorts(r *bbv1alpha1.OutboundRoute) []bbv1alpha1.OutboundRoutePort {
+	if len(r.Ports) == 0 {
+		return []bbv1alpha1.OutboundRoutePort{{Number: 443, Name: "https", Protocol: "HTTPS"}}
 	}
+	return r.Ports
+}
+
+func buildOutboundServiceEntry(pkg *bbv1alpha1.Package, prepend bool, resolved resolvedOutbound) client.Object {
+	name, r := resolved.name, resolved.route
+	ports := outboundPorts(r)
 	sePorts := make([]*istionetv1alpha3.ServicePort, 0, len(ports))
 	for _, p := range ports {
 		sePorts = append(sePorts, &istionetv1alpha3.ServicePort{
@@ -320,6 +307,7 @@ func buildOutboundServiceEntry(pkg *bbv1alpha1.Package, prepend bool, name strin
 		},
 		Spec: istionetv1alpha3.ServiceEntry{
 			Hosts:      r.Hosts,
+			ExportTo:   r.ExportTo,
 			Location:   loc,
 			Resolution: parseResolution(r.Resolution),
 			Ports:      sePorts,
@@ -367,7 +355,11 @@ func splitGateway(s string) (ns, name string, ok bool) {
 	if i <= 0 || i == len(s)-1 {
 		return "", "", false
 	}
-	return s[:i], s[i+1:], true
+	ns, name = s[:i], s[i+1:]
+	if len(validation.IsDNS1123Label(ns)) != 0 || len(validation.IsDNS1123Subdomain(name)) != 0 {
+		return "", "", false
+	}
+	return ns, name, true
 }
 
 // serviceLeaf strips the FQDN tail from a service value so it works in

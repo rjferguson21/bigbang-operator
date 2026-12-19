@@ -3,6 +3,13 @@
 How to build, run, and test the operator locally, and how these docs are
 built. Run `make help` for the full target list.
 
+## Tooling
+
+Use **Helm 4.3.1**, the version pinned in the test and release workflows. Helm 4
+is the supported baseline for local development and release publishing.
+The `azure/setup-helm@v4` action version identifies the action, not the Helm CLI.
+Keep its `version` inputs aligned in `helm.yml` and `image.yml`.
+
 ## Repository layout
 
 | Path | What lives there |
@@ -13,6 +20,7 @@ built. Run `make help` for the full target list.
 | `chart/` | The Helm chart; its CRD is mirrored from `config/crd/bases` |
 | `config/` | Kustomize bases and sample Packages |
 | `test/e2e/` | Kind-based e2e suite and the live-cluster smoke scripts |
+| `test/integration/` | The Helm 4 chart validation harness |
 | `docs/`, `mkdocs.yml` | This site |
 | `plan/` | Design history |
 
@@ -48,6 +56,7 @@ built. Run `make help` for the full target list.
 
     `dev-bbcluster` depends on a local Big Bang checkout and taskfile;
     override `BB_DIR` and `BB_TASKFILE` to match your machine.
+    `make dev-deploy` explicitly waits for the operator rollout.
 
 ## Test
 
@@ -56,8 +65,9 @@ built. Run `make help` for the full target list.
 | `make test` | Generator golden tests and the envtest reconciler suite | No |
 | `make lint` | golangci-lint | No |
 | `make test-e2e` | The e2e suite in a throwaway Kind cluster | Kind |
+| `make test-helm` | Chart lint, OCI publish round-trip, and install/upgrade/rollback/uninstall in a disposable k3d cluster — see [Chart validation](#chart-validation) | Creates its own |
 | `make bb-smoke` | Reconciler scenarios against a live cluster (after `make dev-deploy`) | Yes |
-| `make podinfo-smoke` | Deploys upstream podinfo with a Package shaped after Big Bang's podinfo values | Yes |
+| `make podinfo-smoke` | Deploys upstream podinfo with a Package shaped after Big Bang's podinfo values; uses Helm's readiness wait, then checks Package readiness separately | Yes |
 
 ### Golden files
 
@@ -73,6 +83,33 @@ git diff pkg/generator/testdata/golden
 
 To cover a new behavior, add an input file and generate its golden the same
 way.
+
+## Chart validation
+
+The Helm 4 workflow runs the same `make test-helm` target used locally. It
+requires Docker, k3d 5.8.3, kubectl, curl, and Helm 4.3.1; allow enough memory
+for a two-node k3d cluster, Istio CRDs, and a Docker image build. It:
+
+- Lints the chart and renders the operator chart.
+- Packages the chart, pushes it to a temporary OCI registry, pulls it back,
+  and checks archive bytes and operator rendering.
+- Installs the packaged operator, upgrades to two replicas, rolls back to one,
+  and uninstalls it using `--wait=watcher`.
+- Verifies persistent Package policies reconcile, survive operator upgrades and
+  rollback, and are garbage-collected when the operator chart's CRD is uninstalled.
+
+The harness creates its own kubeconfig and removes its cluster, registry, and
+image on exit. It does not deploy to the current cluster. Test registry publishing
+uses the same `<owner>/charts/<chart-name>:<version>` layout as release publishing;
+HTTP is enabled only for that loopback registry. Production releases still use
+GHCR authentication and TLS at:
+
+- `oci://ghcr.io/rjferguson21/charts/bigbang-operator`
+
+The test does not publish production versions or require registry credentials.
+The release workflow packages the operator chart with the release version and publishes
+only on version tags. See [installation](installation.md#moving-from-helm-3) for
+CLI migration considerations. Hook networking is managed outside the operator.
 
 ## Changing the API
 
@@ -110,6 +147,7 @@ on pages missing from the navigation, broken links, and bad anchors.
 | Tests | Code changes | `make test`, generated-file check, build |
 | Lint | Code changes | golangci-lint |
 | E2E Tests | Code changes | `make test-e2e` |
+| Helm 4 | Code changes | `make test-helm` |
 | Release | Code changes on `main`, and version tags | Builds and pushes the image; publishes the chart on tags |
 | Docs | Docs changes | Strict site build; deploys to GitHub Pages from `main` |
 | Auto Tag | `chart/Chart.yaml` changes on `main` | Tags `v<version>` and triggers Release |

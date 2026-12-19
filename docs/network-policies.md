@@ -249,12 +249,13 @@ HBONE skip (the HBONE pass sees these too).
 
 ## defaultsAsHooks
 
-bb-common can emit Helm-hook copies of the default policies for install
-ordering. Helm hooks have no operator equivalent — the operator applies and
-repairs policies continuously — so these fields are accepted (the CRD types
-are generated from bb-common's schema) but **ignored**, and a Package that
-sets `defaultsAsHooks.enabled: true` gets a Warning event
-(`UnsupportedField`) so the no-op is never silent.
+`defaultsAsHooks` is accepted for compatibility with bb-common values but has no
+runtime effect. Enabling it produces an `UnsupportedField` warning. Default
+policies are applied and kept in sync continuously.
+
+The operator does not create, order, expire, or clean up Helm hook policies.
+Arrange [hook networking](helm-hook-jobs.md) in the application chart or deployment
+workflow before running dependent Jobs.
 
 ## Labels on generated policies
 

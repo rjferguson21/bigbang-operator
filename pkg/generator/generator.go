@@ -5,6 +5,7 @@ package generator
 
 import (
 	"fmt"
+	"strings"
 
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/util/intstr"
@@ -35,7 +36,9 @@ type Input struct {
 	// package-locally then fails with this error: the shared pools could
 	// have held or overridden the name, so falling back silently would be
 	// unsafe.
-	SharedDefinitionsError error
+	SharedDefinitionsError   error
+	SharedIngressConfig      *IngressConfig
+	SharedIngressConfigError error
 }
 
 // Warnings returns human-readable notes about spec fields the generator
@@ -46,7 +49,12 @@ func Warnings(pkg *bbv1alpha1.Package) []string {
 	var out []string
 	np := pkg.Spec.NetworkPolicies
 	if np != nil && np.DefaultsAsHooks != nil && np.DefaultsAsHooks.Enabled != nil && *np.DefaultsAsHooks.Enabled {
-		out = append(out, "networkPolicies.defaultsAsHooks is ignored: Helm hooks have no operator equivalent (default policies are applied and kept in sync continuously)")
+		out = append(out, "networkPolicies.defaultsAsHooks is ignored: the operator only reconciles persistent policies and does not manage Helm hooks")
+	}
+	if !istioAmbient(pkg.Spec.Istio) {
+		if bound := explicitOutboundBindings(pkg); len(bound) > 0 {
+			out = append(out, fmt.Sprintf("routes.outbound %s configure egressGateway but istio.ambient.enabled=false: the egress waypoint is only used in ambient mode", strings.Join(bound, ", ")))
+		}
 	}
 	return out
 }
@@ -61,6 +69,14 @@ func Generate(in Input) ([]client.Object, error) {
 		return nil, fmt.Errorf("generator: Scheme is nil")
 	}
 
+	inbound, err := resolveInboundRoutes(in)
+	if err != nil {
+		return nil, err
+	}
+	outbound, err := resolveOutboundRoutes(in)
+	if err != nil {
+		return nil, err
+	}
 	var out []client.Object
 	spec := in.Package.Spec
 
@@ -87,7 +103,7 @@ func Generate(in Input) ([]client.Object, error) {
 	}
 
 	if spec.Routes != nil {
-		objs, err := generateRoutes(in.Package, spec.Routes)
+		objs, err := generateRoutes(in.Package, spec.Routes, inbound, outbound)
 		if err != nil {
 			return nil, fmt.Errorf("routes: %w", err)
 		}
@@ -105,10 +121,7 @@ func Generate(in Input) ([]client.Object, error) {
 		out = append(out, aps...)
 	}
 	if spec.Routes != nil {
-		aps, err := generateAuthzFromRoutes(in.Package, spec.Routes, spec.Istio)
-		if err != nil {
-			return nil, fmt.Errorf("authorizationPolicies: %w", err)
-		}
+		aps := generateAuthzFromRoutes(in.Package, spec.Routes, spec.Istio, inbound)
 		out = append(out, aps...)
 	}
 	customAPs, err := generateCustomAuthzPolicies(spec.Istio)

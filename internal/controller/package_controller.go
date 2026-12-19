@@ -26,9 +26,11 @@ import (
 	"k8s.io/apimachinery/pkg/util/intstr"
 	"k8s.io/client-go/tools/record"
 	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/builder"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/handler"
 	"sigs.k8s.io/controller-runtime/pkg/log"
+	"sigs.k8s.io/controller-runtime/pkg/predicate"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	bbv1alpha1 "bigbang.dev/operator/api/v1alpha1"
@@ -101,18 +103,19 @@ func (r *PackageReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 		}
 	}
 
-	sharedEgress, sharedIngress, sharedErr := r.sharedDefinitions(ctx)
-	desired, err := generator.Generate(generator.Input{
-		Package:                  &pkg,
-		Scheme:                   r.Scheme,
-		KubeAPIPorts:             r.kubeAPIPorts(ctx, &pkg),
-		SharedEgressDefinitions:  sharedEgress,
-		SharedIngressDefinitions: sharedIngress,
-		SharedDefinitionsError:   sharedErr,
-	})
+	input := r.sharedConfig(ctx)
+	input.Package = &pkg
+	input.Scheme = r.Scheme
+	input.KubeAPIPorts = r.kubeAPIPorts(ctx, &pkg)
+	desired, err := generator.Generate(input)
 	if err != nil {
 		reconcileTotal.WithLabelValues(pkg.Namespace, pkg.Name, outcomeGenerationFailed).Inc()
 		return r.markFailed(ctx, &pkg, "GenerationFailed", err)
+	}
+
+	if err := r.egressConflict(ctx, &pkg, input); err != nil {
+		reconcileTotal.WithLabelValues(pkg.Namespace, pkg.Name, outcomeGenerationFailed).Inc()
+		return r.markFailed(ctx, &pkg, "EgressConflict", err)
 	}
 
 	if err := r.applyAll(ctx, desired); err != nil {
@@ -169,34 +172,31 @@ func (r *PackageReconciler) kubeAPIPorts(ctx context.Context, pkg *bbv1alpha1.Pa
 	return ports
 }
 
-// sharedDefinitions fetches and parses the operator's global ConfigMap.
-// Feature disabled or ConfigMap absent → all nil. A fetch or parse failure
-// is returned as the error so the generator can fail resolution precisely
-// where the shared pools would have been consulted.
-func (r *PackageReconciler) sharedDefinitions(ctx context.Context) (
-	map[string]bbv1alpha1.NetworkPoliciesEgressDefinitionsValue,
-	map[string]bbv1alpha1.NetworkPoliciesIngressDefinitionsValue,
-	error,
-) {
-	if r.GlobalConfigNamespace == "" || r.GlobalConfigName == "" {
-		return nil, nil, nil
+func (r *PackageReconciler) sharedConfig(ctx context.Context) generator.Input {
+	return loadSharedConfig(ctx, r.Client, r.GlobalConfigNamespace, r.GlobalConfigName)
+}
+
+// loadSharedConfig fetches the global ConfigMap once, retaining independent
+// errors for network-policy definitions and ingress route configuration.
+func loadSharedConfig(ctx context.Context, c client.Reader, namespace, name string) generator.Input {
+	var in generator.Input
+	if namespace == "" || name == "" {
+		return in
 	}
 	var cm corev1.ConfigMap
-	if err := r.Get(ctx, types.NamespacedName{Namespace: r.GlobalConfigNamespace, Name: r.GlobalConfigName}, &cm); err != nil {
-		if apierrors.IsNotFound(err) {
-			return nil, nil, nil
+	if err := c.Get(ctx, types.NamespacedName{Namespace: namespace, Name: name}, &cm); err != nil {
+		if !apierrors.IsNotFound(err) {
+			in.SharedDefinitionsError = fmt.Errorf("get global config %s/%s: %w", namespace, name, err)
+			in.SharedIngressConfigError = in.SharedDefinitionsError
 		}
-		return nil, nil, fmt.Errorf("get global config %s/%s: %w", r.GlobalConfigNamespace, r.GlobalConfigName, err)
+		return in
 	}
-	egress, err := generator.ParseSharedEgressDefinitions(cm.Data[generator.GlobalConfigEgressKey])
-	if err != nil {
-		return nil, nil, err
+	in.SharedEgressDefinitions, in.SharedDefinitionsError = generator.ParseSharedEgressDefinitions(cm.Data[generator.GlobalConfigEgressKey])
+	if in.SharedDefinitionsError == nil {
+		in.SharedIngressDefinitions, in.SharedDefinitionsError = generator.ParseSharedIngressDefinitions(cm.Data[generator.GlobalConfigIngressKey])
 	}
-	ingress, err := generator.ParseSharedIngressDefinitions(cm.Data[generator.GlobalConfigIngressKey])
-	if err != nil {
-		return nil, nil, err
-	}
-	return egress, ingress, nil
+	in.SharedIngressConfig, in.SharedIngressConfigError = generator.ParseIngressConfig(cm.Data[generator.GlobalConfigRoutesKey], cm.Data[generator.GlobalConfigGatewaysKey])
+	return in
 }
 
 // packagesForGlobalConfig enqueues every Package when the global ConfigMap
@@ -218,6 +218,46 @@ func (r *PackageReconciler) packagesForGlobalConfig(ctx context.Context, obj cli
 	return out
 }
 
+// egressConflict reports why PlanSharedEgress leaves this Package's
+// waypoint-bound routes out, judged against every other Package.
+func (r *PackageReconciler) egressConflict(ctx context.Context, pkg *bbv1alpha1.Package, shared generator.Input) error {
+	if !hasOutboundRoutes(pkg) {
+		return nil
+	}
+	var pkgs bbv1alpha1.PackageList
+	if err := r.List(ctx, &pkgs); err != nil {
+		return fmt.Errorf("list packages: %w", err)
+	}
+	shared.Package = nil
+	plan, err := generator.PlanSharedEgress(pkgs.Items, shared)
+	if err != nil {
+		return err
+	}
+	return plan.Errors[types.NamespacedName{Namespace: pkg.Namespace, Name: pkg.Name}]
+}
+
+func hasOutboundRoutes(pkg *bbv1alpha1.Package) bool {
+	return pkg.Spec.Routes != nil && len(pkg.Spec.Routes.Outbound) > 0
+}
+
+// packagesWithOutboundRoutes re-checks egress conflicts when any Package
+// changes: adding or removing a route to a shared host can create or
+// clear another Package's conflict.
+func (r *PackageReconciler) packagesWithOutboundRoutes(ctx context.Context, obj client.Object) []reconcile.Request {
+	var pkgs bbv1alpha1.PackageList
+	if err := r.List(ctx, &pkgs); err != nil {
+		log.FromContext(ctx).Error(err, "list packages for egress conflict check")
+		return nil
+	}
+	var out []reconcile.Request
+	for _, p := range pkgs.Items {
+		if hasOutboundRoutes(&p) && (p.Namespace != obj.GetNamespace() || p.Name != obj.GetName()) {
+			out = append(out, reconcile.Request{NamespacedName: types.NamespacedName{Namespace: p.Namespace, Name: p.Name}})
+		}
+	}
+	return out
+}
+
 func (r *PackageReconciler) applyAll(ctx context.Context, desired []client.Object) error {
 	for _, obj := range desired {
 		if err := r.Patch(ctx, obj, client.Apply, client.ForceOwnership, client.FieldOwner(fieldManager)); err != nil {
@@ -235,7 +275,9 @@ func (r *PackageReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		Owns(&istiosecv1.AuthorizationPolicy{}).
 		Owns(&istionetv1.VirtualService{}).
 		Owns(&istionetv1.ServiceEntry{}).
-		Owns(&istionetv1.Sidecar{})
+		Owns(&istionetv1.Sidecar{}).
+		Watches(&bbv1alpha1.Package{}, handler.EnqueueRequestsFromMapFunc(r.packagesWithOutboundRoutes),
+			builder.WithPredicates(predicate.GenerationChangedPredicate{}))
 	if r.GlobalConfigNamespace != "" && r.GlobalConfigName != "" {
 		b = b.Watches(&corev1.ConfigMap{}, handler.EnqueueRequestsFromMapFunc(r.packagesForGlobalConfig))
 	}

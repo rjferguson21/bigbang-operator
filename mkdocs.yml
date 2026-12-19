@@ -91,6 +91,7 @@ nav:
       - Authorization policies: authorization-policies.md
       - Istio and ambient mode: istio.md
       - Global configuration: global-config.md
+      - Helm hook networking: helm-hook-jobs.md
   - Operations:
       - Controller behavior: controller.md
       - Troubleshooting: troubleshooting.md

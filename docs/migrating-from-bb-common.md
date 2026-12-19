@@ -51,14 +51,17 @@ same specs, same labels/annotations (verified by side-by-side
 
 ## Known divergences
 
-Deliberate, and unlikely to matter — listed so nothing surprises you:
+Account for these differences when migrating:
 
 | Area | bb-common | operator |
 |---|---|---|
-| `defaultsAsHooks` | emits Helm-hook copies of default policies | ignored + Warning event; hooks have no operator equivalent |
-| Helm templating in route `hosts`/`service` (`{{ .Values.domain }}`) | supported via `tpl` | literal strings only; substitute via GitOps/kustomize before apply |
+| `defaultsAsHooks` | emits Helm-hook copies of default policies | ignored with an `UnsupportedField` warning; persistent defaults still reconcile |
+| Helm templating in route `hosts`/`service` (`{{ .Values.domain }}`) | supported via `tpl` | requires resolved strings in the Package spec |
 | De-duplication | identical kind/name collisions renamed `-deduped-N` | not implemented; SSA makes a collision last-write-wins |
-| Gateway netpol pod selector | `app.kubernetes.io/name` + `istio: ingressgateway` | `app.kubernetes.io/name` only (equivalent on real Big Bang gateways, where both labels are present) |
+| Gateway selector and identity | derived from gateway naming conventions | configurable through shared [gateway definitions](routes.md#gateway-defaults-and-identities); legacy fallback uses `app.kubernetes.io/name` only |
+| Outbound `egressGateway` | any `<namespace>/<name>` waypoint per route or Package | one cluster-wide waypoint from the global config; Package values may only opt out (`false`) or repeat that waypoint; non-ambient Packages are never bound |
+| Outbound `exportTo` | defaults to `["."]` | passed through only when set (Istio default: all namespaces); ignored for waypoint-bound routes |
+| Waypoint-bound outbound objects | ServiceEntry and AuthorizationPolicy per route, in the Package namespace | one ServiceEntry per host and one AuthorizationPolicy per route, in the waypoint namespace, so Packages can share a host |
 | Proto zero values | writes `action: ALLOW`, `location: MESH_EXTERNAL`, `resolution: NONE` explicitly | omits them (they are proto defaults); Istio behavior identical |
 | `selfTest` | Helm template self-test harness | not applicable |
 | `kubeAPI` definition ports | render-time `lookup` | reconcile-time lookup of the same Service; identical result, but stays current if the Service changes |
@@ -67,11 +70,12 @@ Deliberate, and unlikely to matter — listed so nothing surprises you:
 
 1. Move your `networkPolicies:` / `istio:` / `routes:` values under a
    Package's `spec:`.
-2. Replace any templated hostnames with literals (or a kustomize/GitOps
-   substitution).
+2. Resolve templated hostnames before submitting the Package, using your chart
+   template, literals, or a kustomize/GitOps substitution.
 3. If you used `literal` rules or shorthand `metadata`, they work as-is.
-4. If you set `defaultsAsHooks`, drop it — expect the Warning event until
-   you do.
+4. Remove `defaultsAsHooks` and arrange [hook networking](helm-hook-jobs.md) in
+   the application chart or deployment workflow. Hook annotations on generated
+   resources do not give the operator Helm lifecycle behavior.
 5. Apply, then check `kubectl get package <name>` for `Ready=True` and
    diff the emitted resources against your previous Helm render if you want
    belt-and-suspenders.

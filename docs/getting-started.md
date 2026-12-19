@@ -17,7 +17,7 @@ chart.
 ```sh
 helm install bigbang-operator \
   oci://ghcr.io/rjferguson21/charts/bigbang-operator \
-  --version 0.3.2 \
+  --version 0.8.0 \
   --namespace bigbang-operator --create-namespace
 ```
 
