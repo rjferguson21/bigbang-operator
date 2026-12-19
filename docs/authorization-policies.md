@@ -1,4 +1,4 @@
-# AuthorizationPolicies
+# Authorization policies
 
 Istio L7 enforcement layered on top of the L3/L4 NetworkPolicies. Four
 sources, all gated on:
@@ -108,9 +108,9 @@ istio:
 Specs are JSON round-tripped into the Istio proto; malformed specs fail the
 reconcile with `Ready=False / GenerationFailed`.
 
-## A note on `action: ALLOW` in output
-
-Istio's proto encodes `ALLOW` as the zero value, so the operator's emitted
-YAML omits the `action` field where bb-common writes `action: ALLOW`
-explicitly. Istio treats the two identically. The same applies to
-ServiceEntry `location: MESH_EXTERNAL` and `resolution: NONE`.
+!!! info "`action: ALLOW` is omitted from output"
+    Istio's proto encodes `ALLOW` as the zero value, so the operator's
+    emitted YAML omits the `action` field where bb-common writes
+    `action: ALLOW` explicitly. Istio treats the two identically. The same
+    applies to ServiceEntry `location: MESH_EXTERNAL` and
+    `resolution: NONE`.

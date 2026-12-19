@@ -2,8 +2,22 @@ name: Helm 4
 
 on:
   pull_request:
+    # Docs-only changes skip this workflow; docs.yml builds them instead.
+    paths-ignore:
+      - docs/**
+      - plan/**
+      - "**.md"
+      - mkdocs.yml
+      - .github/workflows/docs.yml
   push:
     branches: [main]
+    # Docs-only changes skip this workflow; docs.yml builds them instead.
+    paths-ignore:
+      - docs/**
+      - plan/**
+      - "**.md"
+      - mkdocs.yml
+      - .github/workflows/docs.yml
 
 permissions:
   contents: read

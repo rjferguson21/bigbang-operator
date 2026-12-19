@@ -3,7 +3,21 @@ name: Tests
 on:
   push:
     branches: [main]
+    # Docs-only changes skip this workflow; docs.yml builds them instead.
+    paths-ignore:
+      - docs/**
+      - plan/**
+      - "**.md"
+      - mkdocs.yml
+      - .github/workflows/docs.yml
   pull_request:
+    # Docs-only changes skip this workflow; docs.yml builds them instead.
+    paths-ignore:
+      - docs/**
+      - plan/**
+      - "**.md"
+      - mkdocs.yml
+      - .github/workflows/docs.yml
 
 # A new push to the same PR / branch supersedes any in-flight run.
 concurrency:

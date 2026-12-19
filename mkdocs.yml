@@ -5,45 +5,96 @@ repo_url: https://github.com/rjferguson21/bigbang-operator
 repo_name: rjferguson21/bigbang-operator
 edit_uri: edit/main/docs/
 
+# Build tooling that lives beside the pages but isn't part of the site.
+exclude_docs: |
+  requirements.txt
+
+# With `mkdocs build --strict` (CI, `make docs-build`) each of these fails
+# the build.
+validation:
+  nav:
+    omitted_files: warn
+    not_found: warn
+    absolute_links: warn
+  links:
+    not_found: warn
+    anchors: warn
+    absolute_links: warn
+    unrecognized_links: warn
+
 theme:
   name: material
+  icon:
+    logo: material/shield-lock-outline
+    repo: fontawesome/brands/github
   palette:
     - media: "(prefers-color-scheme: light)"
       scheme: default
+      primary: indigo
+      accent: indigo
       toggle:
         icon: material/brightness-7
         name: Switch to dark mode
     - media: "(prefers-color-scheme: dark)"
       scheme: slate
+      primary: indigo
+      accent: indigo
       toggle:
         icon: material/brightness-4
         name: Switch to light mode
   features:
-    - navigation.footer
+    - navigation.tabs
     - navigation.sections
+    - navigation.top
+    - navigation.footer
+    - navigation.instant
+    - navigation.tracking
+    - toc.follow
     - content.code.copy
     - content.action.edit
+    - content.tabs.link
     - search.highlight
+    - search.suggest
 
 markdown_extensions:
   - admonition
+  - attr_list
+  - md_in_html
   - tables
   - toc:
       permalink: true
+  - pymdownx.details
   - pymdownx.highlight
-  - pymdownx.superfences
+  - pymdownx.inlinehilite
+  - pymdownx.snippets:
+      check_paths: true
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+  - pymdownx.tabbed:
+      alternate_style: true
+  - pymdownx.emoji:
+      emoji_index: !!python/name:material.extensions.emoji.twemoji
+      emoji_generator: !!python/name:material.extensions.emoji.to_svg
 
 nav:
-  - Overview: README.md
-  - Installation: installation.md
-  - Guides:
-      - Network Policies: network-policies.md
-      - Helm Hook Networking: helm-hook-jobs.md
-      - Routes: routes.md
-      - Authorization Policies: authorization-policies.md
-      - Istio: istio.md
-      - Global Configuration: global-config.md
-  - Reference:
-      - Development: development.md
-      - Controller Behavior: controller.md
+  - Home: index.md
+  - Get started:
+      - Quickstart: getting-started.md
+      - Installation: installation.md
       - Migrating from bb-common: migrating-from-bb-common.md
+  - Guides:
+      - Network policies: network-policies.md
+      - Routes: routes.md
+      - Authorization policies: authorization-policies.md
+      - Istio and ambient mode: istio.md
+      - Global configuration: global-config.md
+      - Helm hook networking: helm-hook-jobs.md
+  - Operations:
+      - Controller behavior: controller.md
+      - Troubleshooting: troubleshooting.md
+  - Project:
+      - Development: development.md
+      - Changelog: changelog.md

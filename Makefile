@@ -122,6 +122,26 @@ lint-fix: golangci-lint ## Run golangci-lint linter and perform fixes
 lint-config: golangci-lint ## Verify golangci-lint linter configuration
 	"$(GOLANGCI_LINT)" config verify
 
+##@ Docs
+
+# LOCALBIN is defined under Dependencies below; targets expand immediately,
+# so spell the path out here.
+DOCS_VENV ?= $(shell pwd)/bin/docs-venv
+MKDOCS    ?= $(DOCS_VENV)/bin/mkdocs
+
+$(MKDOCS): docs/requirements.txt
+	python3 -m venv "$(DOCS_VENV)"
+	"$(DOCS_VENV)/bin/pip" install --quiet -r docs/requirements.txt
+	@touch "$(MKDOCS)"
+
+.PHONY: docs-serve
+docs-serve: $(MKDOCS) ## Preview the docs site with live reload at http://127.0.0.1:8000.
+	"$(MKDOCS)" serve
+
+.PHONY: docs-build
+docs-build: $(MKDOCS) ## Build the docs site into site/ (strict, same as CI).
+	"$(MKDOCS)" build --strict
+
 ##@ Build
 
 .PHONY: build

@@ -1,0 +1,3 @@
+# Python dependencies for building the docs site (see mkdocs.yml).
+# `make docs-serve` and .github/workflows/docs.yml both install from here.
+mkdocs-material>=9.6,<10

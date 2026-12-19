@@ -26,7 +26,7 @@ One inbound route emits up to four kinds of resources:
 | `VirtualService` | `my-app` | always |
 | `ServiceEntry` | `my-app-internal` | always |
 | `NetworkPolicy` | `allow-ingress-to-my-app-8080-from-ns-istio-gateway-pod-public-ingressgateway` (one per gateway) | `networkPolicies.enabled: true` |
-| `AuthorizationPolicy` | `my-app-public-ingressgateway-authz-policy` (one per gateway) | `istio.authorizationPolicies.enabled` or ambient — see [authorization-policies.md](authorization-policies.md) |
+| `AuthorizationPolicy` | `my-app-public-ingressgateway-authz-policy` (one per gateway) | `istio.authorizationPolicies.enabled` or ambient — see [Authorization policies](authorization-policies.md) |
 
 ### Gateway defaults and identities
 
@@ -204,7 +204,7 @@ defaults to `["."]`.
 The cluster has at most one egress
 [waypoint](https://istio.io/latest/docs/ambient/usage/waypoint/), such as
 the one the `istio-egress-gateway` package deploys. It is named once, in the
-global config (see [global-config.md](global-config.md#ingress-gateways)):
+global config (see [Global configuration](global-config.md#ingress-gateways)):
 
 ```yaml
 routes:
@@ -261,7 +261,7 @@ routes are therefore rendered cluster-wide, in the waypoint's namespace:
 
 The shared objects carry `bigbang.dev/egress: shared` (and the policies a
 `bigbang.dev/egress-package` annotation) instead of an owner reference; see
-[controller.md](controller.md#shared-egress). `exportTo` doesn't apply to
+[Controller behavior](controller.md#shared-egress). `exportTo` doesn't apply to
 bound routes: the shared ServiceEntry is visible to every namespace, and the
 AuthorizationPolicies decide who gets through.
 
