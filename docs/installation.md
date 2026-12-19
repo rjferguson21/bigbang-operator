@@ -6,6 +6,15 @@ GHCR by the release pipeline:
 - **Image**: `ghcr.io/rjferguson21/bigbang-operator`
 - **Chart**: `oci://ghcr.io/rjferguson21/charts/bigbang-operator`
 
+The image is a multi-arch manifest (`linux/amd64` and `linux/arm64`).
+
+## Requirements
+
+- Helm 3 with OCI registry support.
+- Istio's CRDs present in the cluster. The operator watches the Istio kinds
+  it manages (`PeerAuthentication`, `AuthorizationPolicy`, `VirtualService`,
+  `ServiceEntry`, `Sidecar`).
+
 ## Install with Helm
 
 ```sh
@@ -25,24 +34,38 @@ kubectl -n bigbang-operator get deploy
 kubectl get crd packages.bigbang.dev
 ```
 
+Then apply a first Package — the [quickstart](getting-started.md) has one
+ready to paste.
+
 ### On a Big Bang cluster
 
-The Kyverno `restrict-image-registries` policy blocks ghcr.io. Apply the dev
-PolicyException first:
+Big Bang's Kyverno `restrict-image-registries` policy blocks images from
+ghcr.io, so the default install is rejected. Pick one:
 
-```sh
-kubectl apply -f hack/local-dev/policy-exception.yaml
-```
+=== "Development: PolicyException"
 
-For Iron Bank-hardened deploys, override the image repository instead:
+    Apply the PolicyException from this repository, then install as above.
+    It exempts the `bigbang-operator` namespace only.
 
-```sh
-helm install bigbang-operator \
-  oci://ghcr.io/rjferguson21/charts/bigbang-operator \
-  --version 0.3.2 \
-  --namespace bigbang-operator --create-namespace \
-  --set image.repository=registry1.dso.mil/ironbank/big-bang/bigbang-operator
-```
+    ```sh
+    kubectl apply -f hack/local-dev/policy-exception.yaml
+    ```
+
+    !!! warning
+        Intended for development clusters. Do not apply it in production.
+
+=== "Production: approved registry"
+
+    Point the chart at an image in an approved registry, such as an
+    Iron Bank-hardened build:
+
+    ```sh
+    helm install bigbang-operator \
+      oci://ghcr.io/rjferguson21/charts/bigbang-operator \
+      --version 0.3.2 \
+      --namespace bigbang-operator --create-namespace \
+      --set image.repository=registry1.dso.mil/ironbank/big-bang/bigbang-operator
+    ```
 
 ## Helm chart reference
 
@@ -52,7 +75,7 @@ helm install bigbang-operator \
 |---|---|
 | Deployment | the controller manager; flags wired from values below |
 | ServiceAccount | named after the release fullname (not configurable) |
-| ClusterRole / ClusterRoleBinding | management of the six emitted kinds plus narrow extras — see [controller.md](controller.md#rbac) |
+| ClusterRole / ClusterRoleBinding | management of the six emitted kinds plus narrow extras — see [Controller behavior](controller.md#rbac) |
 | Role / RoleBinding | leader-election leases in the release namespace |
 | Package CRD | from `templates/crds/`, synced from `config/crd/bases` |
 | ConfigMap (optional) | the [global config](global-config.md), only when `globalConfig.create: true` |
@@ -73,7 +96,7 @@ helm install bigbang-operator \
 | `healthProbe.bindAddress` | `:8081` | liveness/readiness |
 | `globalConfig.name` | `bigbang-operator-global` | the shared ConfigMap's name; namespace is always the release namespace |
 | `globalConfig.create` | `false` | render the ConfigMap from this chart |
-| `globalConfig.egressDefinitions` | `{}` | shared egress definitions (see [global-config.md](global-config.md)) |
+| `globalConfig.egressDefinitions` | `{}` | shared egress definitions (see [Global configuration](global-config.md)) |
 | `globalConfig.ingressDefinitions` | `{}` | shared ingress definitions |
 | `podSecurityContext` / `containerSecurityContext` | restricted (non-root, no privilege escalation, all caps dropped, read-only rootfs) | |
 | `nodeSelector` / `tolerations` / `affinity` | empty | standard scheduling knobs |
@@ -98,38 +121,22 @@ globalConfig:
               common.k8s.elastic.co/type: elasticsearch
 ```
 
-## First Package
-
-```sh
-kubectl create namespace my-app
-kubectl apply -f - <<'EOF'
-apiVersion: bigbang.dev/v1alpha1
-kind: Package
-metadata:
-  name: my-app
-  namespace: my-app
-spec:
-  istio:
-    enabled: true
-  networkPolicies:
-    enabled: true
-EOF
-kubectl -n my-app get package my-app   # READY True / ResourcesApplied
-```
-
-See [network-policies.md](network-policies.md) and [routes.md](routes.md)
-for what to put in the spec.
-
 ## Uninstall
 
 ```sh
 helm uninstall bigbang-operator -n bigbang-operator
 ```
 
-**The CRD is uninstalled with the chart.** It lives in `templates/crds/`
-(a regular template, not Helm's install-once `crds/` root), so
-`helm uninstall` deletes `packages.bigbang.dev` — which deletes every
-Package CR, and owner-reference GC then removes all generated
-NetworkPolicies, Istio resources, etc. If you want the policies to survive
-an operator reinstall, back up your Package CRs first
-(`kubectl get packages -A -o yaml`).
+!!! danger "The CRD is uninstalled with the chart"
+    The CRD lives in `templates/crds/` (a regular template, not Helm's
+    install-once `crds/` root), so `helm uninstall` deletes
+    `packages.bigbang.dev`. That deletes every Package in the cluster, and
+    garbage collection then removes every generated NetworkPolicy and Istio
+    resource.
+
+To keep your Packages across a reinstall, back them up first and re-apply
+them afterwards:
+
+```sh
+kubectl get packages -A -o yaml > packages-backup.yaml
+```

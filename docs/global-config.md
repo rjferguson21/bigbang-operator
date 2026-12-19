@@ -69,7 +69,7 @@ spec:
 
 On a name collision the most specific layer wins:
 
-```
+```text
 built-in  <  shared (global ConfigMap)  <  package-local
 ```
 

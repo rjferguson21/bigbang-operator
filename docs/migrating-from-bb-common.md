@@ -4,39 +4,40 @@ The Package spec is shaped after bb-common's values on purpose: for the
 covered surface, a bb-common values block moves under `spec.` essentially
 unchanged, and the emitted resources match bb-common's render — same names,
 same specs, same labels/annotations (verified by side-by-side
-`helm template` diffs; see `TODOS.md`'s parity audit trail).
+`helm template` diffs; the parity audit trail is in
+[`TODOS.md`](https://github.com/rjferguson21/bigbang-operator/blob/main/TODOS.md)).
 
-bb-common values:
+=== "bb-common values"
 
-```yaml
-networkPolicies:
-  enabled: true
-  ingress:
-    to:
-      my-app:8080:
-        from:
-          definition:
-            gateway: true
-```
+    ```yaml
+    networkPolicies:
+      enabled: true
+      ingress:
+        to:
+          my-app:8080:
+            from:
+              definition:
+                gateway: true
+    ```
 
-The same thing as a Package:
+=== "Package"
 
-```yaml
-apiVersion: bigbang.dev/v1alpha1
-kind: Package
-metadata:
-  name: my-app
-  namespace: my-app
-spec:
-  networkPolicies:
-    enabled: true
-    ingress:
-      to:
-        my-app:8080:
-          from:
-            definition:
-              gateway: true
-```
+    ```yaml
+    apiVersion: bigbang.dev/v1alpha1
+    kind: Package
+    metadata:
+      name: my-app
+      namespace: my-app
+    spec:
+      networkPolicies:
+        enabled: true
+        ingress:
+          to:
+            my-app:8080:
+              from:
+                definition:
+                  gateway: true
+    ```
 
 ## What you gain
 

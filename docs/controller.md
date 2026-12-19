@@ -5,6 +5,17 @@ can't do.
 
 ## Reconcile flow
 
+```mermaid
+flowchart LR
+  spec["Package spec"] --> gen["Generate"]
+  gen --> apply["Apply<br/><small>server-side</small>"]
+  apply --> prune["Prune"]
+  prune --> ok(["Ready=True"])
+  gen -. GenerationFailed .-> bad(["Ready=False<br/>Stalled=True"])
+  apply -. ApplyFailed .-> bad
+  prune -. PruneFailed .-> bad
+```
+
 1. **Generate** — `pkg/generator` turns the Package spec into a deterministic
    object slice (pure function: same spec → same objects).
 2. **Apply** — each object is server-side applied with field manager
@@ -41,8 +52,11 @@ package/<name>` works as expected.
 The controller `Owns()` every kind it emits — NetworkPolicy,
 PeerAuthentication, AuthorizationPolicy, VirtualService, ServiceEntry,
 Sidecar. Deleting or mutating a generated resource triggers a reconcile that
-restores it. `kubectl edit` fights with the operator and loses
-(`ForceOwnership`); change the Package spec instead.
+restores it.
+
+!!! warning "Don't edit generated resources"
+    `kubectl edit` fights with the operator and loses (`ForceOwnership`).
+    Change the Package spec instead.
 
 ## Pruning
 
@@ -69,7 +83,7 @@ its lookup returns nothing.
 ## Global config watch
 
 Shared egress/ingress definitions live in the `bigbang-operator-global` ConfigMap
-(see [global-config.md](global-config.md)).
+(see [Global configuration](global-config.md)).
 The controller watches that single object — the informer is field-selected
 to its name and namespace, so no cluster-wide ConfigMap cache — and any
 change re-enqueues every Package, so edits propagate to generated
@@ -82,7 +96,7 @@ without `POD_NAMESPACE`).
 Spec fields that are accepted but deliberately not honored produce a Warning
 event on the Package rather than a silent no-op:
 
-```
+```text
 Warning  UnsupportedField  networkPolicies.defaultsAsHooks is ignored: Helm hooks
                            have no operator equivalent (default policies are applied
                            and kept in sync continuously)
@@ -109,7 +123,7 @@ kubebuilder markers in `internal/controller/package_controller.go`;
 
 ## Status at a glance
 
-```sh
+```console
 $ kubectl get packages -A
 NAMESPACE     NAME         READY   REASON             AGE
 example-app   example-app  True    ResourcesApplied   5m
@@ -118,3 +132,6 @@ broken-app    broken-app   False   GenerationFailed   1m
 $ kubectl -n broken-app get package broken-app -o jsonpath='{.status.conditions[?(@.type=="Ready")].message}'
 routes.inbound.web: gateways[] must be non-empty when enabled
 ```
+
+See [Troubleshooting](troubleshooting.md) for what each failure reason
+means and how to fix it.

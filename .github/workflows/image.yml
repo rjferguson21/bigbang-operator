@@ -13,6 +13,14 @@ on:
   push:
     branches: [main]
     tags: ['v*']
+    # Docs-only pushes to main don't rebuild the image. Path filters are not
+    # evaluated for tag pushes, so releases always build.
+    paths-ignore:
+      - docs/**
+      - plan/**
+      - "**.md"
+      - mkdocs.yml
+      - .github/workflows/docs.yml
   workflow_dispatch:
 
 concurrency:

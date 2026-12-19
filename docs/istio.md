@@ -1,4 +1,4 @@
-# Istio resources
+# Istio and ambient mode
 
 Everything under `spec.istio`. Nothing is emitted unless
 `istio.enabled: true`.
@@ -31,26 +31,33 @@ istio:
 → `Sidecar/sidecar`, namespace-wide (no workloadSelector), setting
 `spec.outboundTrafficPolicy.mode`. `REGISTRY_ONLY` is the locked-down mode —
 sidecars may only reach services in the mesh registry, which is why routes
-also emit ServiceEntries (see [routes.md](routes.md)).
+also emit ServiceEntries (see [Routes](routes.md)).
 
-**Suppressed under ambient**: when `istio.ambient.enabled: true` there are no
-sidecars to configure, so the resource is not emitted even if
-`sidecar.enabled: true`.
+!!! note "Suppressed under ambient"
+    When `istio.ambient.enabled: true` there are no sidecars to configure,
+    so the resource is not emitted even if `sidecar.enabled: true`.
 
 ## Ambient mode
+
+```yaml
+istio:
+  enabled: true
+  ambient:
+    enabled: true
+```
 
 `istio.ambient.enabled: true` is one switch with several effects, matching
 bb-common's effective-values logic:
 
 | Effect | Where |
 |---|---|
-| `Sidecar` resource suppressed | here |
-| AuthorizationPolicy emission force-enabled | [authorization-policies.md](authorization-policies.md) |
-| AP generation from netpol shorthand force-enabled | same |
-| HBONE port 15008 injection force-enabled | [network-policies.md](network-policies.md) |
-| `default-egress-allow-istiod` suppressed | same |
-| `default-ingress-allow-prometheus-to-istio-sidecar` suppressed | same |
-| `default-ingress-allow-ambient-kubelet` emitted | same |
+| `Sidecar` resource suppressed | this page |
+| AuthorizationPolicy emission force-enabled | [Authorization policies](authorization-policies.md) |
+| AP generation from netpol shorthand force-enabled | [Authorization policies](authorization-policies.md#2-generated-from-networkpolicy-shorthand) |
+| HBONE port 15008 injection force-enabled | [Network policies](network-policies.md#hbone-port-injection-ambient) |
+| `default-egress-allow-istiod` suppressed | [Network policies](network-policies.md#default-policies) |
+| `default-ingress-allow-prometheus-to-istio-sidecar` suppressed | [Network policies](network-policies.md#default-policies) |
+| `default-ingress-allow-ambient-kubelet` emitted | [Network policies](network-policies.md#default-policies) |
 
 ## Custom ServiceEntries
 
@@ -80,7 +87,7 @@ applying garbage).
 ## Custom AuthorizationPolicies
 
 Two forms, both under `istio.authorizationPolicies` — see
-[authorization-policies.md](authorization-policies.md#4-custom-policies).
+[Authorization policies](authorization-policies.md#4-custom-policies).
 
 ## prependReleaseName
 
@@ -88,3 +95,7 @@ Two forms, both under `istio.authorizationPolicies` — see
 the Package name (`myapp-default-peer-auth`, `myapp-sidecar`). The
 `networkPolicies` and `routes` sections each have their own independent flag,
 matching bb-common.
+
+!!! tip
+    Set it when more than one Package shares a namespace; otherwise their
+    identically named resources overwrite each other.

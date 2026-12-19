@@ -1,7 +1,12 @@
-# NetworkPolicies
+# Network policies
 
 Everything under `spec.networkPolicies`. Nothing is emitted unless
 `networkPolicies.enabled: true`.
+
+There are three layers, from least to most effort: [default
+policies](#default-policies) you get for free, [shorthand
+rules](#shorthand-rules) for everyday allowances, and [raw
+passthrough](#raw-passthrough) for anything else.
 
 ## Default policies
 
@@ -27,7 +32,7 @@ whole group per direction.
 
 Shorthand turns one line of YAML into a NetworkPolicy (and, when authz is
 enabled, an AuthorizationPolicy — see
-[authorization-policies.md](authorization-policies.md)).
+[Authorization policies](authorization-policies.md)).
 
 ### Egress: `egress.from.<pod>.to.*`
 
@@ -127,8 +132,8 @@ Selectors accept both flat maps and `matchLabels:` nesting.
 
 ### Metadata overrides
 
-A `metadata:` block (with `labels:` and/or `annotations:`) is accepted at the local (pod) level and
-per-rule. Merge precedence, lowest to highest: local metadata → remote (rule)
+A `metadata:` block (with `labels:` and/or `annotations:`) is accepted at
+the local (pod) level and per-rule. Merge precedence, lowest to highest: local metadata → remote (rule)
 metadata → operator-generated keys. Applied to the NetworkPolicy *and* any
 AuthorizationPolicy generated from the same rule.
 
@@ -178,8 +183,9 @@ networkPolicies:
             external-api: true
 ```
 
-Referencing an unknown definition fails the reconcile
-(`Ready=False / GenerationFailed`) — typos surface immediately.
+!!! note
+    Referencing an unknown definition fails the reconcile
+    (`Ready=False / GenerationFailed`) — typos surface immediately.
 
 Explicit empty selectors are preserved with their Kubernetes match-all
 semantics: `namespaceSelector: {}` on a peer means "in any namespace" and
@@ -191,7 +197,7 @@ dropped from the generated policy.
 Definitions can also live in a cluster-wide pool — the operator's global
 ConfigMap — and be referenced from any Package exactly like package-local
 definitions, with built-in < shared < package-local precedence. See
-[global-config.md](global-config.md) for the ConfigMap format, chart
+[Global configuration](global-config.md) for the ConfigMap format, chart
 values, change propagation, and failure modes.
 
 ## excludeCIDRs

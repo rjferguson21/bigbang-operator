@@ -26,7 +26,7 @@ One inbound route emits up to four kinds of resources:
 | `VirtualService` | `my-app` | always |
 | `ServiceEntry` | `my-app-internal` | always |
 | `NetworkPolicy` | `allow-ingress-to-my-app-8080-from-ns-istio-gateway-pod-public-ingressgateway` (one per gateway) | `networkPolicies.enabled: true` |
-| `AuthorizationPolicy` | `my-app-public-ingressgateway-authz-policy` (one per gateway) | `istio.authorizationPolicies.enabled` or ambient — see [authorization-policies.md](authorization-policies.md) |
+| `AuthorizationPolicy` | `my-app-public-ingressgateway-authz-policy` (one per gateway) | `istio.authorizationPolicies.enabled` or ambient — see [Authorization policies](authorization-policies.md) |
 
 ### The ServiceEntry
 

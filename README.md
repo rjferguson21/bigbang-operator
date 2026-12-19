@@ -23,7 +23,7 @@ For a `Package` with all features on, the operator produces:
   (match/rewrite/retries/fault), and outbound `ServiceEntry`.
 
 **Documentation: [rjferguson21.github.io/bigbang-operator](https://rjferguson21.github.io/bigbang-operator/)**
-(source under [`docs/`](docs/README.md)) — user guides for network policies,
+(source under [`docs/`](docs/index.md)) — user guides for network policies,
 routes, authorization policies, global configuration, controller behavior,
 and bb-common migration. Design docs live in `plan/`, the in-flight roadmap
 in `TODOS.md`.
@@ -107,7 +107,7 @@ peerauthentication.security.istio.io/default-peer-auth
 ```
 
 Edit the spec and the resources follow; delete the `Package` and they're
-garbage-collected. See [`docs/`](docs/README.md) for the full API —
+garbage-collected. See [`docs/`](docs/index.md) for the full API —
 egress/ingress shorthand, definitions, routes, and ambient mode.
 
 More samples under `config/samples/`. The `test/e2e/podinfo_smoke.sh`
@@ -133,6 +133,9 @@ make run             # manager against current kubeconfig
 ```
 
 Tests: `make test` runs the generator goldens + the envtest reconciler suite.
+
+Docs: `make docs-serve` previews the MkDocs site locally; `make docs-build`
+runs the strict build CI uses. Docs-only changes skip the Go CI workflows.
 
 ## License
 

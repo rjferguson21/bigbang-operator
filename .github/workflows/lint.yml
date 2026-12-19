@@ -3,7 +3,21 @@ name: Lint
 on:
   push:
     branches: [main]
+    # Docs-only changes skip this workflow; docs.yml builds them instead.
+    paths-ignore:
+      - docs/**
+      - plan/**
+      - "**.md"
+      - mkdocs.yml
+      - .github/workflows/docs.yml
   pull_request:
+    # Docs-only changes skip this workflow; docs.yml builds them instead.
+    paths-ignore:
+      - docs/**
+      - plan/**
+      - "**.md"
+      - mkdocs.yml
+      - .github/workflows/docs.yml
 
 concurrency:
   group: lint-${{ github.workflow }}-${{ github.ref }}
